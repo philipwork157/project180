@@ -117,7 +117,7 @@ describe('invitations', () => {
 
   it('never invites someone who already has a coach, and keeps businesses apart', async () => {
     const { admin } = await setupHousehold()
-    await createAdmin(OTHER, 'owner', 'Other Gym')
+    await createAdmin(OTHER, 'business_admin', 'Other Gym')
     const other = await signIn(OTHER.email, OTHER.password)
     // Another business's client: refused, without saying whose.
     const taken = await invite(other, { name: 'Wife', email: MEMBER.email })
@@ -366,7 +366,7 @@ describe('Add client: set up first, then a link to choose a password', () => {
         await call('/admin/users', {
           method: 'POST',
           cookie: admin,
-          body: { name: 'Coach C', email: 'c@example.com', role: 'admin' },
+          body: { name: 'Coach C', email: 'c@example.com', role: 'coach' },
         })
       ).status,
     ).toBe(400)
@@ -375,7 +375,7 @@ describe('Add client: set up first, then a link to choose a password', () => {
       cookie: admin,
       body: { ...SET_UP, role: 'member' },
     })
-    await createAdmin(OTHER, 'owner', 'Other Gym')
+    await createAdmin(OTHER, 'business_admin', 'Other Gym')
     const other = await signIn(OTHER.email, OTHER.password)
     expect((await call<Json>('/admin/invitations', { cookie: other })).data.invitations).toEqual([])
   })

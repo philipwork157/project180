@@ -20,6 +20,8 @@ import {
   type ClaudeSpendRow,
   formatUsd,
   isActiveNow,
+  isBusinessAdmin,
+  isMember,
   MAX_CLAUDE_LIMIT,
   type PlatformCoach,
   ROLE_LABELS,
@@ -208,7 +210,7 @@ export function Businesses() {
                 <tr className="border-border border-y">
                   {[
                     'Business',
-                    'Owner',
+                    'Admin',
                     'Coaches',
                     'Clients',
                     'Last active',
@@ -655,7 +657,7 @@ export function Coaches() {
                     </td>
                     <td className="px-6 py-3">{c.business ?? '–'}</td>
                     <td className="px-6 py-3">
-                      <Chip tone={c.role === 'owner' ? 'brand' : 'neutral'}>
+                      <Chip tone={isBusinessAdmin(c.role) ? 'brand' : 'neutral'}>
                         {ROLE_LABELS[c.role]}
                       </Chip>
                     </td>
@@ -686,7 +688,9 @@ export function Coaches() {
                       {c.business ? `${c.business} · ${c.email}` : c.email}
                     </p>
                   </div>
-                  <Chip tone={c.role === 'owner' ? 'brand' : 'neutral'}>{ROLE_LABELS[c.role]}</Chip>
+                  <Chip tone={isBusinessAdmin(c.role) ? 'brand' : 'neutral'}>
+                    {ROLE_LABELS[c.role]}
+                  </Chip>
                 </div>
                 <p className="tabular flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-ink-muted">
                   <span>
@@ -737,7 +741,7 @@ export function TopUsers() {
             >
               <span className="min-w-0 flex-1 truncate font-semibold text-[15px]">
                 {u.name}
-                {u.role && u.role !== 'member' && (
+                {u.role && !isMember(u.role) && (
                   <span className="font-normal text-[13px] text-ink-muted">
                     {' '}
                     · {ROLE_LABELS[u.role as keyof typeof ROLE_LABELS] ?? u.role}

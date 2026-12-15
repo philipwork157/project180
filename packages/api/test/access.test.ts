@@ -67,7 +67,7 @@ describe('blocking access', () => {
   it('never yourself or an owner; coaches only their own clients, and never a coach', async () => {
     await createAdmin()
     const owner = await signIn(ADMIN.email, ADMIN.password)
-    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
     await call('/admin/users', { method: 'POST', cookie: owner, body: MEMBER })
     const coach = await signIn(COACH.email, COACH.password)
     const OTHER = { name: 'Other Owner', email: 'other@example.com', password: 'other-password-1' }

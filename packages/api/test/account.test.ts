@@ -24,7 +24,7 @@ const trySignIn = (email: string, password: string, asAdminApp = false) =>
 
 /** A starter library business with one exercise, one recipe and one program, picked as the starter. */
 async function starterLibrary() {
-  await createAdmin(STARTER, 'owner', 'Starter library')
+  await createAdmin(STARTER, 'business_admin', 'Starter library')
   const cookie = await signIn(STARTER.email, STARTER.password)
   const exercise = await call<Json>('/exercises', {
     method: 'POST',
@@ -164,7 +164,7 @@ describe('signing up as a coach in the admin', () => {
     const cookie = await signIn(COACH.email, COACH.password)
 
     const me = await call<Json>('/me', { cookie })
-    expect(me.data.user).toMatchObject({ role: 'owner' })
+    expect(me.data.user).toMatchObject({ role: 'business_admin' })
     expect(me.data.user.businessId).not.toBe(starter.businessId)
     // Their own copy: same exercise, a different row, theirs to change.
     const list = await call<Json>('/exercises', { cookie })
@@ -197,7 +197,7 @@ describe('signing up as a coach in the admin', () => {
 
 describe('forgot password', () => {
   it('answers the same for unknown emails, and a link resets the password once', async () => {
-    await createAdmin(COACH, 'owner', 'Cara Coaching')
+    await createAdmin(COACH, 'business_admin', 'Cara Coaching')
     const unknown = await call<Json>('/account/forgot', {
       method: 'POST',
       body: { email: 'nobody@example.com' },
@@ -276,7 +276,7 @@ describe('on your own in the app', () => {
     expect(own.status).toBe(200)
     expect(own.data.targets).toMatchObject({ kcal: 2100, proteinG: 150 })
 
-    await createAdmin(COACH, 'owner', 'Cara Coaching')
+    await createAdmin(COACH, 'business_admin', 'Cara Coaching')
     const owner = await signIn(COACH.email, COACH.password)
     const client = { name: 'Kim', email: 'kim@example.com', password: 'client-password-1' }
     await call('/admin/users', { method: 'POST', cookie: owner, body: client })
@@ -289,7 +289,7 @@ describe('on your own in the app', () => {
   })
 
   it('sees nothing of any business without a starter library', async () => {
-    await createAdmin(COACH, 'owner', 'Cara Coaching')
+    await createAdmin(COACH, 'business_admin', 'Cara Coaching')
     const owner = await signIn(COACH.email, COACH.password)
     await call('/exercises', {
       method: 'POST',
@@ -314,7 +314,7 @@ describe('the welcome wizard', () => {
     expect((await call<Json>('/me', { cookie: solo })).data.user.needsOnboarding).toBe(false)
 
     // A client their coach added never sees it, nor does the coach.
-    await createAdmin(COACH, 'owner', 'Cara Coaching')
+    await createAdmin(COACH, 'business_admin', 'Cara Coaching')
     const owner = await signIn(COACH.email, COACH.password)
     const client = { name: 'Kim', email: 'kim@example.com', password: 'client-password-1' }
     await call('/admin/users', { method: 'POST', cookie: owner, body: client })
@@ -333,7 +333,7 @@ describe('who edits goal weight and activity', () => {
     const own = await call<Json>('/me/profile', { method: 'PUT', cookie: solo, body })
     expect(own.data.profile).toMatchObject({ goalWeightKg: 70, activityLevel: 'active' })
 
-    await createAdmin(COACH, 'owner', 'Cara Coaching')
+    await createAdmin(COACH, 'business_admin', 'Cara Coaching')
     const owner = await signIn(COACH.email, COACH.password)
     const client = { name: 'Kim', email: 'kim@example.com', password: 'client-password-1' }
     const added = await call<Json>('/admin/users', { method: 'POST', cookie: owner, body: client })
@@ -393,7 +393,7 @@ describe('terms and deleting your account', () => {
     expect((await call('/me', { cookie })).status).toBe(401)
 
     // Staff can't delete themselves here.
-    await createAdmin(COACH, 'owner', 'Cara Coaching')
+    await createAdmin(COACH, 'business_admin', 'Cara Coaching')
     const owner = await signIn(COACH.email, COACH.password)
     const refused = await call('/me/delete', {
       method: 'POST',
@@ -406,7 +406,7 @@ describe('terms and deleting your account', () => {
 
 describe('platform people view', () => {
   it('counts businesses, clients and people on their own, without their data', async () => {
-    await createAdmin(COACH, 'owner', 'Cara Coaching')
+    await createAdmin(COACH, 'business_admin', 'Cara Coaching')
     const owner = await signIn(COACH.email, COACH.password)
     await call('/admin/users', {
       method: 'POST',

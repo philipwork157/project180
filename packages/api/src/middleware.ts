@@ -1,5 +1,5 @@
 import { users } from '@project180/db'
-import { canUseAdmin, isPlatform, isStaff } from '@project180/shared'
+import { canUseAdmin, isPlatformAdmin, isStaff } from '@project180/shared'
 import { eq } from 'drizzle-orm'
 import { createMiddleware } from 'hono/factory'
 import type { AppEnv } from './env'
@@ -40,7 +40,8 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   if (c.var.appKind === 'admin' && !canUseAdmin(me.role))
     return c.json({ error: 'Not signed in' }, 401)
   // The platform admin's account is for the dashboard only, never the phone app.
-  if (c.var.appKind === 'app' && isPlatform(me.role)) return c.json({ error: 'Not signed in' }, 401)
+  if (c.var.appKind === 'app' && isPlatformAdmin(me.role))
+    return c.json({ error: 'Not signed in' }, 401)
   // Blocked: their sessions were deleted, but a cached cookie could still hold one for a moment.
   if (session.user.blockedAt) return c.json({ error: 'Not signed in' }, 401)
   c.set('user', me)
@@ -82,6 +83,6 @@ export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
 
 /** 403 unless the signed-in user is the platform admin. Use after requireUser. */
 export const requirePlatform = createMiddleware<AppEnv>(async (c, next) => {
-  if (!isPlatform(c.var.user.role)) return c.json({ error: 'Not found' }, 404)
+  if (!isPlatformAdmin(c.var.user.role)) return c.json({ error: 'Not found' }, 404)
   await next()
 })

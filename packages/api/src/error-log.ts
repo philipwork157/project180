@@ -45,7 +45,7 @@ export async function recordError(env: Bindings, source: Source, where: string, 
     const admins = await db
       .select({ name: users.name, email: users.email })
       .from(users)
-      .where(eq(users.role, 'platform'))
+      .where(eq(users.role, 'platform_admin'))
     const site = env.APP_URL || env.BETTER_AUTH_URL || 'Project 180'
     for (const admin of admins) {
       await sendEmail(env, {

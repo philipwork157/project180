@@ -1,5 +1,5 @@
 import { authClient, forgetLocalData, meQuery, resendVerifyEmail } from '@project180/client'
-import { canUseAdmin, isPlatform } from '@project180/shared'
+import { canUseAdmin, isPlatformAdmin } from '@project180/shared'
 import { AuthShell, Button, Field, Input, PasswordInput, useTurnstile } from '@project180/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router'
@@ -8,7 +8,8 @@ import { type FormEvent, useState } from 'react'
 export const Route = createFileRoute('/login')({
   beforeLoad: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery)
-    if (me && canUseAdmin(me.role)) throw redirect({ to: isPlatform(me.role) ? '/platform' : '/' })
+    if (me && canUseAdmin(me.role))
+      throw redirect({ to: isPlatformAdmin(me.role) ? '/platform' : '/' })
   },
   component: LoginPage,
 })
@@ -53,7 +54,7 @@ function LoginPage() {
     queryClient.clear()
     forgetLocalData()
     // The platform admin's home is their own page.
-    await navigate({ to: isPlatform(me.role) ? '/platform' : '/' })
+    await navigate({ to: isPlatformAdmin(me.role) ? '/platform' : '/' })
   }
 
   return (

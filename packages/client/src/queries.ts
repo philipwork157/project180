@@ -22,6 +22,8 @@ import type {
   FoodSearchResult,
   FoodSetup,
   FoodSummary,
+  HabitDay,
+  HabitWeek,
   Invitation,
   InvitationForMe,
   Me,
@@ -49,6 +51,7 @@ import type {
   SessionDetail,
   SessionFeedback,
   SignInSummary,
+  StaffRole,
   StarterLibrary,
   StarterProgram,
   SwapOptions,
@@ -287,7 +290,7 @@ export const coachesQuery = queryOptions({
   queryKey: ['admin', 'coaches'],
   queryFn: async () =>
     (
-      await api<{ coaches: Array<{ id: number; name: string; role: 'owner' | 'admin' }> }>(
+      await api<{ coaches: Array<{ id: number; name: string; role: StaffRole }> }>(
         '/admin/users/coaches',
       )
     ).coaches,
@@ -396,6 +399,20 @@ export const waterDayQuery = (date: string) =>
   queryOptions({
     queryKey: ['water', 'day', date],
     queryFn: async () => (await api<{ water: WaterDay }>(`/me/water?date=${date}`)).water,
+  })
+
+/** Your daily habits for one day: the checklist (water, steps, habits) and whether it's done. */
+export const habitDayQuery = (date: string) =>
+  queryOptions({
+    queryKey: ['habits', 'day', date],
+    queryFn: async () => (await api<{ day: HabitDay }>(`/me/habits?date=${date}`)).day,
+  })
+
+/** A client's habits over the last week (admin client page). */
+export const personHabitsQuery = (userId: number) =>
+  queryOptions({
+    queryKey: ['admin', 'habits', userId],
+    queryFn: async () => (await api<{ week: HabitWeek }>(`/admin/users/${userId}/habits`)).week,
   })
 
 /** A client's water for one day and their goal (admin Food card). */

@@ -16,6 +16,7 @@ import { ENDURANCE_EXERCISES } from '../seed/exercises-endurance'
 import { EXTRA_EXERCISES } from '../seed/exercises-extra'
 import { MORE_EXERCISES } from '../seed/exercises-more'
 import { PHILIP_PROGRAM, PHILIP_WORKOUTS } from '../seed/philip'
+import { ADMIN_FIRST, STAFF_IN } from './target'
 
 const dev =
   process.argv.includes('--env') && process.argv[process.argv.indexOf('--env') + 1] === 'dev'
@@ -27,8 +28,8 @@ const sqlFile = path.join(here, '../seed/philip.sql')
 const q = (v: string | number | null) =>
   v === null ? 'NULL' : typeof v === 'number' ? String(v) : `'${v.replaceAll("'", "''")}'`
 const now = Date.now()
-const admin = `(SELECT id FROM users WHERE role IN ('owner', 'admin') ORDER BY role = 'owner' DESC, id LIMIT 1)`
-const hasAdmin = `EXISTS (SELECT 1 FROM users WHERE role IN ('owner', 'admin'))`
+const admin = `(SELECT id FROM users WHERE role IN (${STAFF_IN}) ORDER BY ${ADMIN_FIRST}, id LIMIT 1)`
+const hasAdmin = `EXISTS (SELECT 1 FROM users WHERE role IN (${STAFF_IN}))`
 
 // Catch typos before touching the database.
 const known = new Set(

@@ -12,7 +12,7 @@ import {
   clearWeek,
   copyDayToAllWeeks,
   EMPTY_CELL,
-  isOwner,
+  isBusinessAdmin,
   swapCells,
   swapWeeks,
   weekFilled,
@@ -142,7 +142,7 @@ function ProgramEditorPage() {
   const canEdit =
     !program.data ||
     program.data.createdBy === me.id ||
-    isOwner(me.role) ||
+    isBusinessAdmin(me.role) ||
     program.data.clientId !== null
   const client =
     program.data?.clientId != null

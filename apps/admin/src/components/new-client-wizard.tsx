@@ -13,7 +13,7 @@ import {
   generateTempPassword,
   INVITE_DAYS,
   type Invitation,
-  isOwner,
+  isBusinessAdmin,
   isStaff,
   type Me,
   type Role,
@@ -96,7 +96,7 @@ export function NewClientDrawer({
 
 function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me: Me }) {
   const queryClient = useQueryClient()
-  const owner = isOwner(me.role)
+  const owner = isBusinessAdmin(me.role)
   const coaches = useQuery({ ...coachesQuery, enabled: owner && open })
   const programs = useQuery({ ...programsQuery(), enabled: open })
   const [step, setStep] = useState(0)
@@ -107,7 +107,7 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState(() => generateTempPassword())
   // Owners add coaches, other owners or clients; never a platform admin (that's a script).
-  const [role, setRole] = useState<Exclude<Role, 'platform'>>('member')
+  const [role, setRole] = useState<Exclude<Role, 'platform_admin'>>('member')
   const [coachId, setCoachId] = useState<number>(me.id)
   const [profile, setProfile] = useState<ProfileDraft>(EMPTY_PROFILE)
   const [weightNow, setWeightNow] = useState('')
@@ -119,9 +119,9 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
 
   const updateProfile = (patch: Partial<ProfileDraft>) => setProfile((p) => ({ ...p, ...patch }))
   const first = name.trim().split(' ')[0] || 'them'
-  const isClient = !isStaff(role)
+  const addingMember = !isStaff(role)
   // Programs stay between a client and their own coach, so only you can give yours one.
-  const otherCoach = owner && isClient && coachId !== me.id
+  const otherCoach = owner && addingMember && coachId !== me.id
   const coachName = coaches.data?.find((c) => c.id === coachId)?.name ?? 'Their coach'
 
   const create = useMutation({
@@ -132,10 +132,10 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
   function checkWho(): string | undefined {
     // Clients choose their own password from the link; only staff get a temporary one.
     const who = createUserInput.pick({ name: true, email: true, password: true })
-    const parsed = (isClient ? who : who.required({ password: true })).safeParse({
+    const parsed = (addingMember ? who : who.required({ password: true })).safeParse({
       name,
       email,
-      password: isClient ? undefined : password,
+      password: addingMember ? undefined : password,
     })
     return parsed.success ? undefined : parsed.error.issues[0]?.message
   }
@@ -161,36 +161,36 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
       const res = await create.mutateAsync({
         name,
         email,
-        ...(isClient ? {} : { password }),
+        ...(addingMember ? {} : { password }),
         role: owner ? role : 'member',
-        coachId: owner && isClient ? coachId : undefined,
+        coachId: owner && addingMember ? coachId : undefined,
         profile: draftToInput(profile),
         currentWeightKg: Number.isFinite(weight) ? weight : null,
         program: programId && !otherCoach ? { programId, startDate } : null,
         checkIn:
-          isClient && !otherCoach && checkInDate
+          addingMember && !otherCoach && checkInDate
             ? {
                 dueDate: checkInDate,
                 repeatWeeks: checkInRepeat === 'once' ? null : (Number(checkInRepeat) as 1 | 2 | 4),
               }
             : null,
-        sendWelcome: isClient ? false : sendWelcome,
+        sendWelcome: addingMember ? false : sendWelcome,
       })
       void queryClient.invalidateQueries({ queryKey: usersQuery.queryKey })
       void queryClient.invalidateQueries({ queryKey: ['enrollments'] })
       void queryClient.invalidateQueries({ queryKey: invitationsQuery.queryKey })
       toast({
-        title: res.invited ? 'Invitation ready' : isClient ? 'Client added' : 'Coach added',
+        title: res.invited ? 'Invitation ready' : addingMember ? 'Client added' : 'Coach added',
         description: res.invited
           ? `${name} already uses the app: they accept on their Today screen.`
-          : isClient
+          : addingMember
             ? `Send ${name} their link when you’re ready.`
             : `${name} can sign in now.`,
       })
       setCreated({
         name,
         email: email.trim().toLowerCase(),
-        password: isClient ? null : password,
+        password: addingMember ? null : password,
         phone: profile.phone,
         emailResult: res.email ?? null,
         link: res.link ?? null,
@@ -212,7 +212,7 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
       </Button>
       {last ? (
         <Button loading={create.isPending} onClick={finish}>
-          {isClient ? 'Add client' : 'Add coach'}
+          {addingMember ? 'Add client' : 'Add coach'}
         </Button>
       ) : (
         <Button onClick={next}>{step > 0 ? 'Next' : 'Continue'}</Button>
@@ -319,7 +319,7 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
                       )}
                     </Field>
                   </div>
-                  {isClient ? (
+                  {addingMember ? (
                     <p className="rounded-md bg-surface-raised p-4 text-[14px] text-ink-muted">
                       {first === 'them' ? 'They get' : `${first} gets`} a link by email (you can
                       also send it on WhatsApp) to choose their own password. Everything you set up
@@ -351,7 +351,7 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
                       )}
                     </Field>
                   )}
-                  {error && isClient && step === 0 && (
+                  {error && addingMember && step === 0 && (
                     <p role="alert" className="font-semibold text-[14px] text-danger">
                       {error}
                     </p>
@@ -363,15 +363,17 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
                           <Select
                             id={id}
                             value={role}
-                            onChange={(e) => setRole(e.target.value as Exclude<Role, 'platform'>)}
+                            onChange={(e) =>
+                              setRole(e.target.value as Exclude<Role, 'platform_admin'>)
+                            }
                           >
                             <option value="member">Client</option>
-                            <option value="admin">Coach (sees only their own clients)</option>
-                            <option value="owner">Owner (sees everyone)</option>
+                            <option value="coach">Coach (sees only their own clients)</option>
+                            <option value="business_admin">Admin (sees everyone)</option>
                           </Select>
                         )}
                       </Field>
-                      {isClient && (coaches.data?.length ?? 0) > 1 && (
+                      {addingMember && (coaches.data?.length ?? 0) > 1 && (
                         <Field label="Coach">
                           {(id) => (
                             <Select
@@ -445,7 +447,7 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
                       {(id) => <DatePicker id={id} value={startDate} onChange={setStartDate} />}
                     </Field>
                   )}
-                  {isClient && !otherCoach && (
+                  {addingMember && !otherCoach && (
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <Field
                         label="First check-in"
@@ -480,7 +482,7 @@ function Wizard({ open, onClose, me }: { open: boolean; onClose: () => void; me:
                       </Field>
                     </div>
                   )}
-                  {!isClient && (
+                  {!addingMember && (
                     <label className="flex cursor-pointer items-start gap-3 rounded-md bg-surface-raised p-4">
                       <input
                         type="checkbox"

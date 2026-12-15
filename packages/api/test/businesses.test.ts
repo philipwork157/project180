@@ -31,7 +31,7 @@ const RECIPE = {
 
 /** One business, its owner signed in with one client, one exercise and one recipe of its own. */
 async function business(owner: typeof OWNER_A, client: typeof CLIENT_A, name: string) {
-  await createAdmin(owner, 'owner', name)
+  await createAdmin(owner, 'business_admin', name)
   const cookie = await signIn(owner.email, owner.password)
   const added = await call<Json>('/admin/users', { method: 'POST', cookie, body: client })
   expect(added.status).toBe(201)
@@ -98,6 +98,9 @@ describe('businesses', () => {
       ['GET', `/admin/users/${id}/activity`, undefined],
       ['GET', `/admin/users/${id}/profile`, undefined],
       ['GET', `/admin/users/${id}/food`, undefined],
+      ['GET', `/admin/users/${id}/habits`, undefined],
+      ['POST', `/admin/users/${id}/habits`, { kind: 'custom', label: 'Stretch' }],
+      ['PUT', `/admin/users/${id}/habits/step-goal`, { steps: 9000 }],
       ['GET', `/admin/users/${id}/progress`, undefined],
       ['GET', `/admin/chat/${id}`, undefined],
       ['POST', `/admin/users/${id}/access`, { blocked: true }],

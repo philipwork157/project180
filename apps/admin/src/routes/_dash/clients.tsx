@@ -1,5 +1,11 @@
 import { adminChatsQuery, peopleQuery } from '@project180/client'
-import { type DirectoryPerson, isActiveNow, isOwner, isStaff, timeAgo } from '@project180/shared'
+import {
+  type DirectoryPerson,
+  isActiveNow,
+  isBusinessAdmin,
+  isStaff,
+  timeAgo,
+} from '@project180/shared'
 import { Button, Card, Chip, cn, EmptyState, Input, Select } from '@project180/ui'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, redirect } from '@tanstack/react-router'
@@ -66,7 +72,7 @@ function ClientsPage() {
         subtitle="The people you coach. Open one to see their program, progress, food and chat."
         action={
           <Button icon={<Plus className="size-5" aria-hidden />} onClick={() => setAdding(true)}>
-            {isOwner(me.role) ? 'Add person' : 'Add client'}
+            {isBusinessAdmin(me.role) ? 'Add person' : 'Add client'}
           </Button>
         }
       />

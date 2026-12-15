@@ -1,7 +1,7 @@
 import { accounts, type Db, sessions, users } from '@project180/db'
 import {
   canUseAdmin,
-  isPlatform,
+  isPlatformAdmin,
   TEMP_PASSWORD_DAYS,
   tempPasswordExpired,
 } from '@project180/shared'
@@ -79,7 +79,7 @@ export async function refusePlatformInApp(db: Db, email: string, token: string |
     .select({ role: users.role })
     .from(users)
     .where(eq(users.email, email.trim().toLowerCase()))
-  if (!row || !isPlatform(row.role)) return false
+  if (!row || !isPlatformAdmin(row.role)) return false
   if (token) await db.delete(sessions).where(eq(sessions.token, token))
   return true
 }

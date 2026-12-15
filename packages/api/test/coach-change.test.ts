@@ -11,7 +11,7 @@ describe('a client who changes coach', () => {
   it('takes their program and workout copies away from the old coach', async () => {
     await createAdmin()
     const owner = await signIn(ADMIN.email, ADMIN.password)
-    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...KIM, role: 'admin' } })
+    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...KIM, role: 'coach' } })
     const kim = await signIn(KIM.email, KIM.password)
     const squat = (
       await call<Json>('/exercises', {

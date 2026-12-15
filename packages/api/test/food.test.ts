@@ -144,7 +144,7 @@ describe('food log privacy', () => {
   it('lets only the staff who manage a client read their log and set targets', async () => {
     await createAdmin()
     const owner = await signIn(ADMIN.email, ADMIN.password)
-    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
     const created = await call<Json>('/admin/users', {
       method: 'POST',
       cookie: owner,
@@ -457,7 +457,7 @@ describe('food photo switch', () => {
   it('is on by default; only the platform admin turns it off, and then photos are unavailable', async () => {
     await createAdmin()
     const owner = await signIn(ADMIN.email, ADMIN.password)
-    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
     const coach = await signIn(COACH.email, COACH.password)
     const platform = await signInPlatform()
     const keyed = { ...env, ANTHROPIC_API_KEY: 'test-key' }
@@ -516,7 +516,7 @@ describe('food photo limits', () => {
   it('clients get the default, an owner changes it, a coach sets one client, owners have their own', async () => {
     await createAdmin()
     const owner = await signIn(ADMIN.email, ADMIN.password)
-    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
     const created = await call<Json>('/admin/users', {
       method: 'POST',
       cookie: owner,

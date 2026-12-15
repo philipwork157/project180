@@ -1,5 +1,5 @@
 import { meQuery, myChatUnreadQuery, planQuery } from '@project180/client'
-import { isClient } from '@project180/shared'
+import { isMember } from '@project180/shared'
 import { cn } from '@project180/ui'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, Outlet, redirect, useLocation } from '@tanstack/react-router'
@@ -47,7 +47,7 @@ function AppLayout() {
   const { me } = Route.useRouteContext()
   const { pathname } = useLocation()
   // The Coach tab is for clients who have a coach (not staff, not people on their own).
-  const client = isClient(me.role) && me.coachId !== null
+  const client = isMember(me.role) && me.coachId !== null
   const shown = tabs.filter((t) => t.to !== '/chat' || client)
   const unreadChat = useQuery({ ...myChatUnreadQuery, enabled: client }).data?.unread ?? 0
   useHeartbeat()

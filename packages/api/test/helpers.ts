@@ -1,4 +1,5 @@
 import { env, SELF } from 'cloudflare:test'
+import type { StaffRole } from '@project180/shared'
 import { hashPassword } from 'better-auth/crypto'
 import { adminStatements } from '../src/admin-sql'
 
@@ -65,7 +66,7 @@ export const PLATFORM = {
 /** Creates an admin the way `bun run admin:create` does: straight into the database. */
 export async function createAdmin(
   person: { name: string; email: string; password: string } = ADMIN,
-  role: 'owner' | 'admin' | 'platform' = 'owner',
+  role: StaffRole | 'platform_admin' = 'business_admin',
   business = 'Project 180',
 ) {
   const statements = adminStatements({
@@ -108,6 +109,6 @@ export async function signInAdminApp(email: string, password: string): Promise<s
 
 /** The platform admin (the developer), signed in to the dashboard, as `admin:create` makes them. */
 export async function signInPlatform(): Promise<string> {
-  await createAdmin(PLATFORM, 'platform')
+  await createAdmin(PLATFORM, 'platform_admin')
   return signInAdminApp(PLATFORM.email, PLATFORM.password)
 }

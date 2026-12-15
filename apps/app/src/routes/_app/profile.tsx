@@ -6,7 +6,7 @@ import {
   setThemePreference,
   type ThemePreference,
 } from '@project180/client'
-import { isClient } from '@project180/shared'
+import { isMember, isOnOwn } from '@project180/shared'
 import { Button, cn } from '@project180/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
@@ -17,6 +17,7 @@ import { DeleteAccount } from '../../components/delete-account'
 import { FoodReminderSetting } from '../../components/food-reminder-setting'
 import { DownloadMyData } from '../../components/my-data'
 import { ChangePassword, MyGoals } from '../../components/my-goals'
+import { HabitsSetting } from '../../components/my-habits'
 import { MyPlanCard } from '../../components/my-targets'
 import { PushSettings } from '../../components/push-settings'
 import { ScreenHeader } from '../../components/screen-header'
@@ -35,11 +36,11 @@ const themes: Array<{ value: ThemePreference; label: string; icon: typeof Sun }>
 
 function ProfilePage() {
   const { me } = Route.useRouteContext()
-  const onOwn = isClient(me.role) && me.coachId === null
+  const onOwn = isOnOwn(me)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [theme, setTheme] = useState(getThemePreference)
-  const checkIn = useQuery({ ...myCheckInQuery, enabled: isClient(me.role) }).data
+  const checkIn = useQuery({ ...myCheckInQuery, enabled: isMember(me.role) }).data
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
 
@@ -67,7 +68,7 @@ function ProfilePage() {
         <div className="min-w-0">
           <p className="truncate font-bold text-[20px]">{me.name}</p>
           <p className="truncate font-semibold text-[13px] text-ink-muted">{me.email}</p>
-          {isClient(me.role) && me.coachName && (
+          {isMember(me.role) && me.coachName && (
             <p className="mt-1 truncate text-[13px] text-ink-muted">
               Coached by <b className="text-ink">{me.coachName}</b>
               {me.businessName && me.businessName !== me.coachName && ` · ${me.businessName}`}
@@ -80,6 +81,8 @@ function ProfilePage() {
       <MyGoals onOwn={onOwn} />
       {/* On your own you manage your body basics and calories; with a coach, they do. */}
       {onOwn && <MyPlanCard timezone={me.timezone} />}
+      {/* Without a coach you set your own daily habits; with one, the coach does. */}
+      {me.coachId === null && <HabitsSetting timezone={me.timezone} />}
 
       <PushSettings />
       <FoodReminderSetting />
@@ -124,7 +127,7 @@ function ProfilePage() {
       </section>
 
       <DownloadMyData />
-      {isClient(me.role) && <DeleteAccount coached={me.coachId !== null} />}
+      {isMember(me.role) && <DeleteAccount coached={me.coachId !== null} />}
 
       <p className="text-center text-[13px] text-ink-muted">
         <Link to="/terms" className="font-semibold hover:text-ink">

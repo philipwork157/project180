@@ -88,7 +88,8 @@ const PRESET_OPTIONS = WATER_GOAL_PRESETS_ML.map((ml) => ({
 
 const litresText = (ml: number | null) => (ml === null ? '' : String(ml / 1000))
 
-function WaterGoalForm({
+/** The daily water goal form (Food card and the habits card). */
+export function WaterGoalForm({
   userId,
   name,
   goalMl,
@@ -116,6 +117,7 @@ function WaterGoalForm({
         day ? { ...day, goalMl: saved } : day,
       )
       void queryClient.invalidateQueries({ queryKey: ['admin', 'water', userId] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'habits', userId] })
       toast({
         title: saved === null ? 'Water goal removed' : 'Water goal saved',
         description: saved === null ? name : `${name}: ${formatWater(saved)} a day`,

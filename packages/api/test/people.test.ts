@@ -10,7 +10,7 @@ const KIM_CLIENTS = 30
 async function team() {
   await createAdmin()
   const owner = await signIn(ADMIN.email, ADMIN.password)
-  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
   const kim = await signIn(COACH.email, COACH.password)
   await call('/admin/users', { method: 'POST', cookie: owner, body: MEMBER })
   for (let i = 1; i <= KIM_CLIENTS; i++) {

@@ -1,5 +1,5 @@
 import { type Db, users } from '@project180/db'
-import { isClient, isOwner, isStaff, type Me } from '@project180/shared'
+import { isBusinessAdmin, isMember, isStaff, type Me } from '@project180/shared'
 import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { forbidden } from './errors'
@@ -22,7 +22,7 @@ export interface LibraryColumns {
  */
 export function inMyBusiness(column: AnySQLiteColumn, user: Me) {
   if (user.businessId !== null) return eq(column, user.businessId)
-  return isClient(user.role) ? sql`${column} = ${starterBusinessSql}` : sql`0`
+  return isMember(user.role) ? sql`${column} = ${starterBusinessSql}` : sql`0`
 }
 
 /** Client copies a user may see: their own, or (coaches) their clients'. */
@@ -85,7 +85,8 @@ export function libraryOnly(
  */
 export function assertCanEdit(user: Me, row: { createdBy: number; businessId: number | null }) {
   if (row.createdBy === user.id) return
-  if (isOwner(user.role) && user.businessId !== null && row.businessId === user.businessId) return
+  if (isBusinessAdmin(user.role) && user.businessId !== null && row.businessId === user.businessId)
+    return
   forbidden('Only its creator can change this')
 }
 

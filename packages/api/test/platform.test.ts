@@ -16,7 +16,7 @@ async function setup() {
   await createAdmin()
   const owner = await signIn(ADMIN.email, ADMIN.password)
   const client = await call<Json>('/admin/users', { method: 'POST', cookie: owner, body: MEMBER })
-  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
   const member = await signIn(MEMBER.email, MEMBER.password)
   const coach = await signIn(COACH.email, COACH.password)
   const platform = await signInPlatform()
@@ -33,7 +33,7 @@ const asPlatform = (path: string, cookie: string, opts: { method?: string; body?
 
 describe('platform admin access', () => {
   it('signs in to the dashboard only, never the phone app', async () => {
-    await createAdmin(PLATFORM, 'platform')
+    await createAdmin(PLATFORM, 'platform_admin')
     const app = await call<Json>('/auth/sign-in/email', {
       method: 'POST',
       body: { email: PLATFORM.email, password: PLATFORM.password },
@@ -49,7 +49,7 @@ describe('platform admin access', () => {
     expect(app.headers.get('set-cookie') ?? '').not.toContain('session_token=')
     const dashboard = await signInPlatform()
     const me = await asPlatform('/me', dashboard)
-    expect(me.data.user.role).toBe('platform')
+    expect(me.data.user.role).toBe('platform_admin')
   })
 
   it('sees the Platform page and none of the gym’s people or their data', async () => {
@@ -168,7 +168,7 @@ describe('platform admin controls Claude', () => {
     const coaches = (await asPlatform('/platform/coaches', platform)).data.coaches
     const pieter = coaches.find((c: Json) => c.email === ADMIN.email)
     expect(pieter).toMatchObject({
-      role: 'owner',
+      role: 'business_admin',
       clients: 1,
       monthCalls: 2,
       monthCostMicros: 9600,

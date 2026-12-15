@@ -1,31 +1,89 @@
 // Fixed value lists shared by the database, the API and the app.
 
 /**
- * owner = sees every client and coach; admin = a coach who sees only their own clients;
- * member = a client; platform = the developer who runs the platform (Claude, costs, email). A
- * platform admin is not staff: they never see the gym's people or their data, only the
- * Platform page. Made only with `bun run admin:create`, never from the dashboard.
+ * Who someone is, stored on users.role. Defined here once; everything else uses these names and
+ * the helpers below, never its own strings.
+ * - platform_admin: the developer who runs the platform (Claude, costs, email). Not staff: never
+ *   sees a business's people or their data, only the Platform pages. Made only with
+ *   `bun run admin:create`, never from the dashboard.
+ * - business_admin: runs a business (a gym, or a coach on their own: a business of one). Sees
+ *   every coach and member in it, and coaches too.
+ * - coach: sees themselves and the members they coach.
+ * - member: uses the phone app. With a coach they're a client; without one, a user on their own
+ *   (see accountKind: that comes from the coach link, so it is never stored twice).
  */
-export const ROLES = ['owner', 'admin', 'member', 'platform'] as const
+export const ROLES = ['platform_admin', 'business_admin', 'coach', 'member'] as const
 export type Role = (typeof ROLES)[number]
 
-/** Owners and coaches: the gym's own people who manage clients. Never the platform admin. */
-export const isStaff = (role: Role | string | undefined): boolean =>
-  role === 'owner' || role === 'admin'
-export const isOwner = (role: Role | string | undefined): boolean => role === 'owner'
-/** A client (role `member`): sees only themselves and their own program. */
-export const isClient = (role: Role | string | undefined): boolean => role === 'member'
-/** The developer: only the Platform page in the admin, never the phone app. */
-export const isPlatform = (role: Role | string | undefined): boolean => role === 'platform'
-/** Who may sign in to the admin dashboard: staff and the platform admin. */
-export const canUseAdmin = (role: Role | string | undefined): boolean =>
-  isStaff(role) || isPlatform(role)
-export const ROLE_LABELS: Record<Role, string> = {
-  owner: 'Owner',
-  admin: 'Coach',
-  member: 'Client',
-  platform: 'Platform admin',
+/** The business's own people who manage members: business admins and coaches. */
+export const STAFF_ROLES = ['business_admin', 'coach'] as const satisfies readonly Role[]
+export type StaffRole = (typeof STAFF_ROLES)[number]
+
+/** The names roles had before December 2026, for sign-ins cached before the rename. */
+const OLD_ROLE_NAMES: Record<string, Role> = {
+  owner: 'business_admin',
+  admin: 'coach',
+  platform: 'platform_admin',
 }
+
+/** A role from anywhere outside our types (a session, a script): unknown values are members. */
+export function roleFrom(value: unknown): Role {
+  if (typeof value !== 'string') return 'member'
+  if ((ROLES as readonly string[]).includes(value)) return value as Role
+  return OLD_ROLE_NAMES[value] ?? 'member'
+}
+
+type RoleLike = Role | string | undefined
+
+/** Business admins and coaches: the business's own people. Never the platform admin. */
+export const isStaff = (role: RoleLike): role is StaffRole =>
+  (STAFF_ROLES as readonly string[]).includes(role ?? '')
+export const isBusinessAdmin = (role: RoleLike): boolean => role === 'business_admin'
+export const isCoach = (role: RoleLike): boolean => role === 'coach'
+/** Uses the phone app: a coach's client or a user on their own (see accountKind). */
+export const isMember = (role: RoleLike): boolean => role === 'member'
+/** The developer: only the Platform pages in the admin, never the phone app. */
+export const isPlatformAdmin = (role: RoleLike): boolean => role === 'platform_admin'
+/** Who may sign in to the admin dashboard: staff and the platform admin. */
+export const canUseAdmin = (role: RoleLike): boolean => isStaff(role) || isPlatformAdmin(role)
+
+export const ROLE_LABELS: Record<Role, string> = {
+  platform_admin: 'Platform admin',
+  business_admin: 'Admin',
+  coach: 'Coach',
+  member: 'Member',
+}
+
+/**
+ * The five kinds of people, for labels and for "what can this person do": a member with a coach
+ * is a client, without one a user (on their own: sets their own goals and targets).
+ */
+export const ACCOUNT_KINDS = [
+  'platform_admin',
+  'business_admin',
+  'coach',
+  'client',
+  'user',
+] as const
+export type AccountKind = (typeof ACCOUNT_KINDS)[number]
+
+export const ACCOUNT_KIND_LABELS: Record<AccountKind, string> = {
+  platform_admin: 'Platform admin',
+  business_admin: 'Admin',
+  coach: 'Coach',
+  client: 'Client',
+  user: 'User',
+}
+
+export function accountKind(person: { role: RoleLike; coachId: number | null }): AccountKind {
+  const role = roleFrom(person.role)
+  if (role !== 'member') return role
+  return person.coachId === null ? 'user' : 'client'
+}
+
+/** A member with no coach: sets their own goals, targets and habits. */
+export const isOnOwn = (person: { role: RoleLike; coachId: number | null }): boolean =>
+  accountKind(person) === 'user'
 
 /** How a group of exercises in a workout is done. */
 export const GROUP_KINDS = ['superset', 'circuit', 'interval'] as const

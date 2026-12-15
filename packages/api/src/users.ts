@@ -1,5 +1,5 @@
 import { sessions, users } from '@project180/db'
-import { type Me, ROLES, type Role } from '@project180/shared'
+import { type Me, type Role, roleFrom, STAFF_ROLES } from '@project180/shared'
 import { sql } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import type { Auth } from './auth'
@@ -22,6 +22,13 @@ interface SessionLikeUser {
  * device; 0 otherwise. Signing out, "sign out everywhere", a password reset and blocking all
  * delete sessions, so "active now" ends with them. Uses sessions_user_idx.
  */
+/** Business admins and coaches, for `role in (...)` inside raw SQL (bound values). */
+export const staffRolesSql = () =>
+  sql.join(
+    STAFF_ROLES.map((r) => sql`${r}`),
+    sql`, `,
+  )
+
 export const signedInSql = () =>
   sql<number>`exists (select 1 from ${sessions} where ${sessions.userId} = ${users.id} and ${sessions.expiresAt} > ${Date.now()})`
 
@@ -31,7 +38,7 @@ export function toMe(u: SessionLikeUser): Me {
     id: Number(u.id),
     name: u.name,
     email: u.email,
-    role: ROLES.includes(u.role as Role) ? (u.role as Role) : 'member',
+    role: roleFrom(u.role),
     timezone: typeof u.timezone === 'string' ? u.timezone : 'Africa/Johannesburg',
     weightUnit: u.weightUnit === 'lb' ? 'lb' : 'kg',
     mustChangePassword: u.mustChangePassword === true || u.mustChangePassword === 1,

@@ -157,7 +157,7 @@ describe('new client wizard', () => {
         name: 'Coach Kim',
         email: 'kim@example.com',
         password: 'coach-password-1',
-        role: 'admin',
+        role: 'coach',
       },
     })
     const created = await call<Json>('/admin/users', { method: 'POST', cookie, body: SAM })

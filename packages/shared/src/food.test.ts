@@ -6,6 +6,8 @@ import {
   foodSearchInput,
   foodStreak,
   forGrams,
+  kcalToKj,
+  kjLabel,
   mealForHour,
   normalizeFoodQuery,
   nutritionTargetsInput,
@@ -227,5 +229,18 @@ describe('numbers follow the grams', () => {
   it('has nothing to work from without a weight', () => {
     expect(perGram(banana, null)).toBeNull()
     expect(perGram(banana, 0)).toBeNull()
+  })
+})
+
+describe('kilojoules', () => {
+  it('converts kcal to whole kJ', () => {
+    expect(kcalToKj(250)).toBe(1046)
+    expect(kcalToKj(0)).toBe(0)
+    expect(kcalToKj(-5)).toBe(0)
+  })
+
+  it('labels kJ like kcal, grouped in thousands', () => {
+    expect(kjLabel(250).replace(/\s/g, ' ')).toBe('1 046')
+    expect(kjLabel(50)).toBe('209')
   })
 })

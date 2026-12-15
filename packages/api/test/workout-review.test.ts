@@ -11,7 +11,7 @@ const OTHER = { name: 'Client Lee', email: 'lee@example.com', password: 'client-
 async function team() {
   await createAdmin()
   const owner = await signIn(ADMIN.email, ADMIN.password)
-  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
   const coach = await signIn(COACH.email, COACH.password)
   await call('/admin/users', { method: 'POST', cookie: owner, body: MEMBER })
   await call('/admin/users', { method: 'POST', cookie: coach, body: CLIENT })
@@ -130,7 +130,7 @@ describe('coach sees a client’s workout', () => {
     // A coach who doesn't look after Sam gets 404, and Sam never shows on their overview.
     const owner = await signIn(ADMIN.email, ADMIN.password)
     const other = { name: 'Coach Max', email: 'max@example.com', password: 'coach-password-2' }
-    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...other, role: 'admin' } })
+    await call('/admin/users', { method: 'POST', cookie: owner, body: { ...other, role: 'coach' } })
     const max = await signIn(other.email, other.password)
     expect((await call(`/admin/users/${sam}/workouts/${sessionId}`, { cookie: max })).status).toBe(
       404,

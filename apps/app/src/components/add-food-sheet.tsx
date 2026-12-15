@@ -11,6 +11,7 @@ import {
   type FoodSearchResult,
   gramsLabel,
   kcalLabel,
+  kjLabel,
   MEAL_LABELS,
   type Meal,
   type NutrientKey,
@@ -1042,8 +1043,9 @@ function PhotoReview({
           <p className="text-[14px] text-ink-muted">
             Label per 100 g:{' '}
             <span className="tabular text-ink">
-              {kcalLabel(label.per100g.kcal)} kcal · {gramsLabel(label.per100g.proteinG)} g protein
-              · {gramsLabel(label.per100g.carbsG)} g carbs · {gramsLabel(label.per100g.fatG)} g fat
+              {kcalLabel(label.per100g.kcal)} kcal ({kjLabel(label.per100g.kcal)} kJ) ·{' '}
+              {gramsLabel(label.per100g.proteinG)} g protein · {gramsLabel(label.per100g.carbsG)} g
+              carbs · {gramsLabel(label.per100g.fatG)} g fat
             </span>
           </p>
           <Field label="How much did you eat? (g)">
@@ -1141,6 +1143,10 @@ function PhotoReview({
               </button>
             )}
             <p className="text-[12px] text-ink-muted">
+              <span className="tabular font-semibold text-ink">
+                {kjLabel(items[i]?.kcal ?? 0)} kJ
+              </span>{' '}
+              ·{' '}
               {r.basis
                 ? 'Change the grams and the numbers follow.'
                 : 'Add the grams to scale the numbers.'}
@@ -1154,7 +1160,8 @@ function PhotoReview({
         </p>
       )}
       <p className="tabular text-center font-semibold text-[14px] text-ink-muted">
-        Adds {kcalLabel(totals.kcal)} kcal · {gramsLabel(totals.proteinG)} g protein
+        Adds {kcalLabel(totals.kcal)} kcal ({kjLabel(totals.kcal)} kJ) ·{' '}
+        {gramsLabel(totals.proteinG)} g protein
       </p>
       {error && (
         <p

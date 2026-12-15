@@ -86,7 +86,7 @@ describe('progress for coaches', () => {
   it('is for staff only, and only for people they look after', async () => {
     const { admin, member, ownerId, memberId } = await trained()
     expect((await call(`/admin/users/${ownerId}/stats`, { cookie: member })).status).toBe(403)
-    await call('/admin/users', { method: 'POST', cookie: admin, body: { ...COACH, role: 'admin' } })
+    await call('/admin/users', { method: 'POST', cookie: admin, body: { ...COACH, role: 'coach' } })
     const coach = await signIn(COACH.email, COACH.password)
     expect((await call(`/admin/users/${ownerId}/stats`, { cookie: coach })).status).toBe(404)
     expect((await call(`/admin/users/${memberId}/stats`, { cookie: coach })).status).toBe(404)

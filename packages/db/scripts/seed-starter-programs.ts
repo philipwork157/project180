@@ -22,7 +22,7 @@ import { ENDURANCE_EXERCISES } from '../seed/exercises-endurance'
 import { EXTRA_EXERCISES } from '../seed/exercises-extra'
 import { MORE_EXERCISES } from '../seed/exercises-more'
 import { STARTER_PROGRAMS, STARTER_WORKOUTS } from '../seed/starter-programs'
-import { seedTarget } from './target'
+import { ADMIN_FIRST, STAFF_IN, seedTarget } from './target'
 
 const dev =
   process.argv.includes('--env') && process.argv[process.argv.indexOf('--env') + 1] === 'dev'
@@ -42,10 +42,10 @@ const { admin, hasAdmin, inBusiness, workoutsOfBusiness } = target
 
 function starterTarget() {
   const business = `(SELECT CAST(value AS INTEGER) FROM app_settings WHERE key = 'starter_business_id')`
-  const staff = `role IN ('owner', 'admin') AND business_id = ${business}`
+  const staff = `role IN (${STAFF_IN}) AND business_id = ${business}`
   return {
     label: 'the starter library',
-    admin: `(SELECT id FROM users WHERE ${staff} ORDER BY role = 'owner' DESC, id LIMIT 1)`,
+    admin: `(SELECT id FROM users WHERE ${staff} ORDER BY ${ADMIN_FIRST}, id LIMIT 1)`,
     hasAdmin: `EXISTS (SELECT 1 FROM users WHERE ${staff})`,
     inBusiness: `business_id = ${business}`,
     workoutsOfBusiness: `client_id IS NULL AND created_by IN (SELECT id FROM users WHERE ${staff})`,

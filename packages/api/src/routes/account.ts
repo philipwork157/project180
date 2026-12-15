@@ -5,6 +5,7 @@
 import { businesses, type Db, emailTokens, sessions, users } from '@project180/db'
 import {
   emailOnlyInput,
+  isMember,
   RESET_LINK_MINUTES,
   resetPasswordWithTokenInput,
   signUpInput,
@@ -156,7 +157,7 @@ export const accountRoutes = new Hono<AppEnv>()
       name: input.name,
       email: input.email,
       password: input.password,
-      role: coach ? 'owner' : 'member',
+      role: coach ? 'business_admin' : 'member',
       businessId,
       emailVerified: false,
     })
@@ -227,7 +228,7 @@ export const accountRoutes = new Hono<AppEnv>()
       .where(eq(users.email, email))
     if (!person || person.verified) return c.json({ ok: true })
     const base = requestOrigin(c.env, c.req.header('origin'), c.req.url)
-    const link = await sendVerify(c.env, db, { ...person, coach: person.role !== 'member' }, base)
+    const link = await sendVerify(c.env, db, { ...person, coach: !isMember(person.role) }, base)
     return c.json({ ok: true, ...devLink(c.env, link) })
   })
   /** "Forgot your password?": a one-time reset link by email, for anyone not blocked. */

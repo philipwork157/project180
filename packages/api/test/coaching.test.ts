@@ -11,7 +11,7 @@ const CLIENT = { name: 'Client Sam', email: 'sam@example.com', password: 'client
 async function team() {
   await createAdmin()
   const owner = await signIn(ADMIN.email, ADMIN.password)
-  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
   const coach = await signIn(COACH.email, COACH.password)
   await call('/admin/users', { method: 'POST', cookie: owner, body: MEMBER })
   await call('/admin/users', { method: 'POST', cookie: coach, body: CLIENT })
@@ -99,7 +99,7 @@ describe('coaches and clients', () => {
     const sneaky = await call('/admin/users', {
       method: 'POST',
       cookie: coach,
-      body: { name: 'X', email: 'x@example.com', password: 'longenough1', role: 'admin' },
+      body: { name: 'X', email: 'x@example.com', password: 'longenough1', role: 'coach' },
     })
     expect(sneaky.status).toBe(403)
   })

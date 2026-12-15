@@ -11,6 +11,7 @@ import {
   MUSCLE_GROUPS,
   RACE_KINDS,
   SEXES,
+  STAFF_ROLES,
   TRACKING_TYPES,
   TRAINING_PLACES,
   WORKOUT_SECTIONS,
@@ -91,8 +92,8 @@ export const createUserInput = z.object({
    * choose their own (Add client). With one, it's a temporary password as before.
    */
   password: password.optional(),
-  // Never 'platform': the platform admin is only ever made with `bun run admin:create`.
-  role: z.enum(['owner', 'admin', 'member']).default('member'),
+  // Never the platform admin: only ever made with `bun run admin:create`.
+  role: z.enum([...STAFF_ROLES, 'member']).default('member'),
   /** Owners can pick the coach; a coach's new clients are always their own. */
   coachId: z.number().int().positive().nullish(),
   profile: clientProfileInput.optional(),

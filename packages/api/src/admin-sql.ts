@@ -2,18 +2,20 @@
 // Used by scripts/create-admin.ts (via wrangler d1 execute) and by the tests,
 // so both run exactly the same statements.
 
+import type { StaffRole } from '@project180/shared'
+
 export interface AdminRow {
   name: string
   email: string
   /**
-   * owner = sees every client; admin = a coach who sees only their own; platform = the
-   * developer (Platform page only, sees no clients). Default owner.
+   * business_admin = sees everyone in their business; coach = sees only their own clients;
+   * platform_admin = the developer (Platform pages only, sees no clients). Default business_admin.
    */
-  role?: 'owner' | 'admin' | 'platform'
+  role?: StaffRole | 'platform_admin'
   /** A Better Auth password hash (better-auth/crypto hashPassword), never the password. */
   passwordHash: string
   /**
-   * Owners and coaches: the business they belong to, by name. Made if no business has that
+   * Business admins and coaches: the business they belong to, by name. Made if no business has that
    * name yet. Ignored for the platform admin, who belongs to none. Default "Project 180".
    */
   business?: string
@@ -22,24 +24,24 @@ export interface AdminRow {
 const q = (v: string) => `'${v.replace(/'/g, "''")}'`
 
 /**
- * Creates the user as staff (owner or coach), or makes an existing user staff with this name.
+ * Creates the user as staff (business admin or coach), or makes an existing user staff with this name.
  * Replaces their password (theirs to keep, not a temporary one) and signs them out everywhere.
  * Safe to run again.
  */
 export function adminStatements(
-  { name, email, passwordHash, role = 'owner', business = 'Project 180' }: AdminRow,
+  { name, email, passwordHash, role = 'business_admin', business = 'Project 180' }: AdminRow,
   now = Date.now(),
 ): string[] {
-  const r = role === 'admin' ? `'admin'` : role === 'platform' ? `'platform'` : `'owner'`
+  const r = q(role)
   const e = q(email.trim().toLowerCase())
   const user = `(SELECT id FROM users WHERE email = ${e})`
   const b = q(business.trim() || 'Project 180')
   const businessId =
-    role === 'platform'
+    role === 'platform_admin'
       ? 'NULL'
       : `(SELECT id FROM businesses WHERE name = ${b} ORDER BY id LIMIT 1)`
   return [
-    ...(role === 'platform'
+    ...(role === 'platform_admin'
       ? []
       : [
           `INSERT INTO businesses (name, created_at, updated_at)

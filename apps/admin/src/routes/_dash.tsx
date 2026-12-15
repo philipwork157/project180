@@ -1,5 +1,5 @@
 import { adminChatUnreadQuery, authClient, forgetLocalData, meQuery } from '@project180/client'
-import { canUseAdmin, isPlatform, isStaff, type Me } from '@project180/shared'
+import { canUseAdmin, isPlatformAdmin, isStaff, type Me } from '@project180/shared'
 import { cn, IconButton, Logo, LogoMark, Tooltip } from '@project180/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -42,9 +42,9 @@ export const Route = createFileRoute('/_dash')({
     // The platform admin has only the Platform page and their own Settings; nobody else has Platform.
     const path = location.pathname
     const platformPage = path === '/platform' || path.startsWith('/platform/')
-    if (isPlatform(me.role) && !platformPage && path !== '/settings')
+    if (isPlatformAdmin(me.role) && !platformPage && path !== '/settings')
       throw redirect({ to: '/platform' })
-    if (!isPlatform(me.role) && platformPage) throw redirect({ to: '/' })
+    if (!isPlatformAdmin(me.role) && platformPage) throw redirect({ to: '/' })
     return { me }
   },
   component: AdminLayout,
@@ -130,7 +130,7 @@ function Sidebar({
   onSignOut: () => void
 }) {
   const isAdmin = isStaff(me.role)
-  const home = isPlatform(me.role) ? '/platform' : '/'
+  const home = isPlatformAdmin(me.role) ? '/platform' : '/'
   const unread = useQuery({ ...adminChatUnreadQuery, enabled: isAdmin }).data ?? 0
   return (
     <nav
@@ -145,7 +145,7 @@ function Sidebar({
       >
         <Link
           to={home}
-          aria-label={isPlatform(me.role) ? 'Platform' : 'Today'}
+          aria-label={isPlatformAdmin(me.role) ? 'Platform' : 'Today'}
           className="rounded-sm"
         >
           {collapsed ? (
@@ -165,7 +165,7 @@ function Sidebar({
         )}
       </div>
 
-      {(isPlatform(me.role) ? platformSections : sections).map((section) => {
+      {(isPlatformAdmin(me.role) ? platformSections : sections).map((section) => {
         const items = section.items.filter((i) => isAdmin || !i.adminOnly)
         if (items.length === 0) return null
         return (

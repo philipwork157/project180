@@ -51,6 +51,8 @@ export const users = sqliteTable(
     blockedAt: timestamp('blocked_at'),
     // How much water to drink a day, in ml; set by their coach or themselves. Null = no goal.
     waterGoalMl: integer('water_goal_ml'),
+    // How many steps to walk a day; set by their coach or themselves. Null = no goal.
+    stepGoal: integer('step_goal'),
     // An evening push to log food when little is logged (they turn it on in Profile).
     foodReminders: integer('food_reminders', { mode: 'boolean' }).notNull().default(false),
     // When they accepted the terms and privacy policy at sign-up (null: added by a coach).

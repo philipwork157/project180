@@ -35,7 +35,7 @@ export async function ensureE2eCoach() {
   const statements = [
     ...adminStatements({
       ...E2E_COACH,
-      role: 'owner',
+      role: 'business_admin',
       passwordHash: await hashPassword(E2E_COACH.password),
     }),
     `DELETE FROM sign_in_attempts WHERE key IN ('ip:127.0.0.1', 'ip:::1') OR key LIKE 'email:%@${E2E_DOMAIN}';`,

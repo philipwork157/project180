@@ -3,7 +3,7 @@ import {
   gramsLabel,
   ingredientLabel,
   ingredientLine,
-  isOwner,
+  isBusinessAdmin,
   kcalLabel,
   MEAL_LABELS,
   MEALS,
@@ -89,7 +89,7 @@ function RecipesPage() {
   const shown = list.data?.recipes ?? []
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1
   const counts = list.data?.counts
-  const canEdit = (r: Recipe) => r.createdBy === me.id || isOwner(me.role)
+  const canEdit = (r: Recipe) => r.createdBy === me.id || isBusinessAdmin(me.role)
 
   const openNew = () => {
     setEditing(null)

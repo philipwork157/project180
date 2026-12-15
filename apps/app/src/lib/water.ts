@@ -6,6 +6,7 @@
 import { api, waterDayQuery } from '@project180/client'
 import type { WaterDay } from '@project180/shared'
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
+import { refreshHabits } from './habits'
 
 const WATER_KEY = ['water'] as const
 
@@ -20,6 +21,7 @@ function useReply() {
     if (qc.isMutating({ mutationKey: WATER_KEY }) <= 1)
       qc.setQueryData(waterDayQuery(water.date).queryKey, water)
     void qc.invalidateQueries({ queryKey: ['water', 'summary'] })
+    refreshHabits(qc)
   }
 }
 
@@ -83,6 +85,7 @@ export function useWaterGoal(onSaved?: () => void) {
         day ? { ...day, goalMl } : day,
       )
       void qc.invalidateQueries({ queryKey: ['water', 'summary'] })
+      refreshHabits(qc)
       onSaved?.()
     },
   })

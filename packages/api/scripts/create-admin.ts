@@ -1,5 +1,5 @@
 /**
- * Creates a staff account, owner or coach, or the platform admin (or updates an existing
+ * Creates a staff account, business admin or coach, or the platform admin (or updates an existing
  * account's role and password). Owners see every client and coach; coaches see only the clients
  * they add; the platform admin (the developer) sees only the Platform page: Claude, costs,
  * coaches and site health, never anyone's training, food or chats. This script is the only way
@@ -18,6 +18,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
+import {
+  isMember,
+  isPlatformAdmin,
+  ROLE_LABELS,
+  roleFrom,
+  type StaffRole,
+} from '@project180/shared'
 import { hashPassword } from 'better-auth/crypto'
 import { adminStatements } from '../src/admin-sql'
 
@@ -54,7 +61,7 @@ function query<T>(sql: string): T[] {
 
 /**
  * Safety check before making someone the platform admin: an email that already belongs to a
- * coach or owner with clients or a library would lose them (the platform admin sees no gym
+ * coach or admin with clients or a library would lose them (the platform admin sees no gym
  * data). Answers why it's refused, or null when it's safe.
  */
 function platformRefusal(email: string): string | null {
@@ -66,10 +73,10 @@ function platformRefusal(email: string): string | null {
       (SELECT count(*) FROM programs p WHERE p.created_by = u.id AND p.client_id IS NULL) AS programs
      FROM users u WHERE email = ${e}`,
   )
-  if (!row || row.role === 'platform') return null
-  if (row.role === 'member') return `${email} is a client's account. Use another email.`
+  if (!row || isPlatformAdmin(row.role)) return null
+  if (isMember(row.role)) return `${email} is a member's account. Use another email.`
   if (row.clients + row.workouts + row.programs === 0) return null
-  return `${email} is a ${row.role === 'admin' ? 'coach' : 'owner'} with ${row.clients} client(s), ${row.workouts} workout(s) and ${row.programs} program(s). Making it the platform admin would hide all of that. Use a separate email, e.g. name+platform@gmail.com.`
+  return `${email} is a ${ROLE_LABELS[roleFrom(row.role)].toLowerCase()} with ${row.clients} client(s), ${row.workouts} workout(s) and ${row.programs} program(s). Making it the platform admin would hide all of that. Use a separate email, e.g. name+platform@gmail.com.`
 }
 
 /** Reads a line without echoing it (for passwords). */
@@ -131,7 +138,7 @@ const people: Array<{
   name: string
   email: string
   password: string
-  role: 'owner' | 'admin' | 'platform'
+  role: StaffRole | 'platform_admin'
   business: string
 }> = []
 for (;;) {
@@ -142,17 +149,17 @@ for (;;) {
   )
   const kind = await ask(
     rl,
-    'Owner (sees every client and coach in their business), coach (only their own clients) or platform admin (you, the developer: Claude, costs, coaches)? [O/c/p] ',
+    'Admin (sees every client and coach in their business), coach (only their own clients) or platform admin (you, the developer: Claude, costs, coaches)? [A/c/p] ',
     (v) =>
-      ['', 'o', 'owner', 'c', 'coach', 'p', 'platform'].includes(v.toLowerCase())
+      ['', 'a', 'admin', 'c', 'coach', 'p', 'platform'].includes(v.toLowerCase())
         ? null
-        : 'Type o for owner, c for coach or p for platform admin.',
+        : 'Type a for admin, c for coach or p for platform admin.',
   )
   const k = kind.toLowerCase()
-  const role = k.startsWith('c') ? 'admin' : k.startsWith('p') ? 'platform' : 'owner'
-  // Owners and coaches belong to a business: an existing one by its exact name, or a new one.
+  const role = k.startsWith('c') ? 'coach' : k.startsWith('p') ? 'platform_admin' : 'business_admin'
+  // Admins and coaches belong to a business: an existing one by its exact name, or a new one.
   const business =
-    role === 'platform'
+    role === 'platform_admin'
       ? ''
       : (
           await rl.question(
@@ -160,7 +167,7 @@ for (;;) {
           )
         ).trim() || 'Project 180'
   rl.close()
-  if (role === 'platform') {
+  if (role === 'platform_admin') {
     const refused = platformRefusal(email)
     if (refused) {
       console.log(`\n  Not done: ${refused}\n`)
@@ -207,6 +214,6 @@ try {
 }
 
 console.log(
-  `\nDone. ${people.map((p) => `${p.name} <${p.email.toLowerCase()}> (${p.role === 'admin' ? 'coach' : p.role === 'platform' ? 'platform admin, dashboard only' : 'owner'}${p.business ? `, ${p.business}` : ''})`).join(' and ')} can now sign in.`,
+  `\nDone. ${people.map((p) => `${p.name} <${p.email.toLowerCase()}> (${p.role === 'platform_admin' ? 'platform admin, dashboard only' : ROLE_LABELS[p.role].toLowerCase()}${p.business ? `, ${p.business}` : ''})`).join(' and ')} can now sign in.`,
 )
 console.log('Add everyone else from the admin: Users → Add person.\n')

@@ -11,7 +11,7 @@ describe('creating accounts', () => {
     await createAdmin()
     const cookie = await signIn(ADMIN.email, ADMIN.password)
     const me = await call<{ user: { role: string } }>('/me', { cookie })
-    expect(me.data.user.role).toBe('owner')
+    expect(me.data.user.role).toBe('business_admin')
   })
 
   it('running the admin script again promotes and resets, without duplicates', async () => {
@@ -21,7 +21,7 @@ describe('creating accounts', () => {
       cookie: admin,
     })
     expect(list.data.users.filter((u) => u.email === MEMBER.email)).toEqual([
-      expect.objectContaining({ role: 'owner' }),
+      expect.objectContaining({ role: 'business_admin' }),
     ])
     await expect(signIn(MEMBER.email, MEMBER.password)).rejects.toThrow()
     await expect(signIn(MEMBER.email, 'wife-new-password')).resolves.toContain('=')
@@ -34,7 +34,7 @@ describe('sign-in', () => {
     const cookie = await signIn(ADMIN.email, ADMIN.password)
     const me = await call<{ user: { id: number; role: string; email: string } }>('/me', { cookie })
     expect(me.status).toBe(200)
-    expect(me.data.user).toMatchObject({ role: 'owner', email: ADMIN.email })
+    expect(me.data.user).toMatchObject({ role: 'business_admin', email: ADMIN.email })
     expect(typeof me.data.user.id).toBe('number')
   })
 

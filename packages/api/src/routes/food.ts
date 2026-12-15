@@ -32,6 +32,7 @@ import {
   foodPhotoHint,
   foodSearchInput,
   foodStreak,
+  isBusinessAdmin,
   isoDate,
   logSavedMealInput,
   MAX_FAVOURITES,
@@ -402,7 +403,8 @@ export const meFoodRoutes = new Hono<AppEnv>()
         .values({ userId: user.id, date, steps })
         .onConflictDoUpdate({
           target: [stepLogs.userId, stepLogs.date],
-          set: { steps, updatedAt: new Date() },
+          // Typed by hand: no longer from a habit tick, so unticking never changes it.
+          set: { steps, habitFill: false, stepsBefore: null, updatedAt: new Date() },
         })
     return c.json({ day: await loadFoodDay(db, user, date) })
   })
@@ -762,7 +764,7 @@ async function loadPhotoLimit(
     defaultPerDay: settings.perDay,
     effective,
     usedToday: used?.count ?? 0,
-    owner: person.role === 'owner',
+    owner: isBusinessAdmin(person.role),
   }
 }
 

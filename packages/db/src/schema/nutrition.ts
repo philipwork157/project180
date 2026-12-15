@@ -81,6 +81,8 @@ export const waterLogs = sqliteTable(
     // Their local day, as YYYY-MM-DD.
     date: text('date').notNull(),
     ml: integer('ml').notNull(),
+    // Added by ticking the water goal on the habits checklist (unticking removes only these).
+    habitFill: integer('habit_fill', { mode: 'boolean' }).notNull().default(false),
     createdAt: createdAt(),
   },
   // A day and a range of days read one person's rows by date.
@@ -164,6 +166,10 @@ export const stepLogs = sqliteTable(
     userId: userId(),
     date: text('date').notNull(),
     steps: integer('steps').notNull(),
+    // Set by ticking the step goal on the habits checklist; unticking puts back steps_before
+    // (null: there were none). Typing steps on Fuel clears it, so those are never taken back.
+    habitFill: integer('habit_fill', { mode: 'boolean' }).notNull().default(false),
+    stepsBefore: integer('steps_before'),
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('step_logs_user_date_uq').on(t.userId, t.date)],

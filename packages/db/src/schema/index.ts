@@ -1,6 +1,7 @@
 export * from './account'
 export * from './auth'
 export * from './businesses'
+export * from './habits'
 export * from './library'
 export * from './nutrition'
 export * from './platform'

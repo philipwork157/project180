@@ -24,6 +24,7 @@
     "admin:create": "bun packages/api/scripts/create-admin.ts",
     "admin:create:dev": "bun packages/api/scripts/create-admin.ts --dev",
     "admin:create:live": "bun packages/api/scripts/create-admin.ts --live",
+    "db:studio": "bun packages/db/scripts/studio.ts",
     "db:seed": "bun packages/db/scripts/seed-library.ts",
     "db:seed:remote": "bun packages/db/scripts/seed-library.ts --remote",
     "deploy": "bun scripts/check-live.ts && bun run db:migrate:live && turbo run deploy --filter=@project180/app --filter=@project180/admin",

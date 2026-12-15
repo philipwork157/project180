@@ -1,5 +1,5 @@
 import { myCheckInQuery, planQuery } from '@project180/client'
-import { formatDay, isClient, type PlanDay } from '@project180/shared'
+import { formatDay, isMember, isOnOwn, type PlanDay } from '@project180/shared'
 import { Button, cn, EmptyState } from '@project180/ui'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
@@ -33,8 +33,8 @@ function CalendarPage() {
   if (!p) {
     // On your own (signed up in the app, no coach): nobody assigns you a program, so pick a
     // ready-made one right here, like on Today.
-    const onOwn = isClient(me.role) && me.coachId === null
-    const hasCoach = isClient(me.role) && me.coachId !== null
+    const onOwn = isOnOwn(me)
+    const hasCoach = isMember(me.role) && me.coachId !== null
     return (
       <>
         <ScreenHeader overline="Your program" title="Calendar" />

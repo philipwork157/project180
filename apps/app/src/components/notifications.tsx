@@ -14,7 +14,7 @@ import {
   checkInNotification,
   feedbackNotifications,
   foodReminderNotification,
-  isClient,
+  isMember,
 } from '@project180/shared'
 import { IconButton } from '@project180/ui'
 import { useQuery } from '@tanstack/react-query'
@@ -52,11 +52,11 @@ export function useAppNotifications(): AppNotification[] {
   const plan = useQuery(planQuery).data
   const feedback = useQuery(myFeedbackQuery).data
   const me = useQuery(meQuery).data
-  const chat = useQuery({ ...myChatUnreadQuery, enabled: !!me && isClient(me.role) }).data
+  const chat = useQuery({ ...myChatUnreadQuery, enabled: !!me && isMember(me.role) }).data
   const { status, today } = useWeighInStatus()
   const reminders = useQuery(foodRemindersQuery).data ?? false
   const food = useQuery({ ...foodDayQuery(today ?? ''), enabled: reminders && !!today }).data
-  const checkIn = useQuery({ ...myCheckInQuery, enabled: !!me && isClient(me.role) }).data
+  const checkIn = useQuery({ ...myCheckInQuery, enabled: !!me && isMember(me.role) }).data
   // Unread messages first, then your coach's new likes and comments.
   const message = chatNotification(chat)
   const fromCoach = [...(message ? [message] : []), ...feedbackNotifications(feedback ?? [])]

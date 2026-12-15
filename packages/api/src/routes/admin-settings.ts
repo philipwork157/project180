@@ -1,4 +1,4 @@
-import { foodPhotoSettingsInput, isOwner } from '@project180/shared'
+import { foodPhotoSettingsInput, isBusinessAdmin } from '@project180/shared'
 import { Hono } from 'hono'
 import type { AppEnv } from '../env'
 import { forbidden, parseBody } from '../errors'
@@ -17,7 +17,7 @@ export const adminSettingsRoutes = new Hono<AppEnv>()
   )
   .put('/food-photos', async (c) => {
     const { db, user } = c.var
-    if (!isOwner(user.role)) forbidden('Only an owner can change this')
+    if (!isBusinessAdmin(user.role)) forbidden('Only an owner can change this')
     const { perDay } = await parseBody(c.req.raw, foodPhotoSettingsInput)
     if (user.businessId === null) forbidden('Only an owner can change this')
     await setFoodPhotoLimit(db, user.businessId, perDay)

@@ -378,6 +378,13 @@ export function energySplit(t: Pick<MacroTotals, MacroKey>): Record<MacroKey, nu
 
 /** "1 850" style numbers for kcal; grams with at most one decimal. */
 export const kcalLabel = (n: number) => roundKcal(n).toLocaleString('en-ZA')
+
+/** Kilojoules in one kilocalorie (South African labels lead with kJ). */
+export const KJ_PER_KCAL = 4.184
+/** kcal as whole kilojoules. kJ is never stored: it always follows the kcal. */
+export const kcalToKj = (kcal: number) => Math.round(Math.max(0, kcal) * KJ_PER_KCAL)
+/** "1 046" style kJ for a number of kcal. */
+export const kjLabel = (kcal: number) => kcalToKj(kcal).toLocaleString('en-ZA')
 export const gramsLabel = (n: number) => String(roundGrams(n))
 
 const foodName = z.string().trim().min(1, 'Required').max(120)

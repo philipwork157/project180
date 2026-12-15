@@ -10,7 +10,7 @@ import {
   formatWater,
   gramsLabel,
   isActiveNow,
-  isOwner,
+  isBusinessAdmin,
   isStaff,
   kcalLabel,
   ROLE_LABELS,
@@ -42,6 +42,7 @@ import {
   PasswordForm,
 } from '../../components/person-actions'
 import { ActiveDot, PersonActivityPanel } from '../../components/person-activity'
+import { HabitsCard } from '../../components/person-habits'
 import { NutritionCard } from '../../components/person-nutrition'
 import { PersonProgressPanel } from '../../components/person-progress'
 import { PersonStats } from '../../components/person-stats'
@@ -202,7 +203,7 @@ function ClientPage() {
 
       {tab === 'overview' && (
         // Status across the top, then program, food and chat side by side (each with its numbers
-        // showing), then their goals. Phones: one column in the same order.
+        // showing), then their daily habits and goals. Phones: one column in the same order.
         <div className="flex flex-col gap-5">
           <PersonActivityPanel userId={clientId} name={person.name} isMe={false} />
           <div
@@ -232,6 +233,7 @@ function ClientPage() {
               />
             )}
           </div>
+          {client && <HabitsCard userId={clientId} name={person.name} />}
           {client && <ProfileSummary userId={clientId} name={person.name} />}
         </div>
       )}
@@ -251,7 +253,7 @@ function ClientPage() {
       {tab === 'account' && (
         <AccountTab
           person={person}
-          owner={isOwner(me.role)}
+          owner={isBusinessAdmin(me.role)}
           onDeleted={() => navigate({ to: '/clients' })}
         />
       )}
@@ -478,7 +480,7 @@ function AccountTab({
         {client && <QuickWorkoutsSwitch userId={person.id} name={person.name} />}
       </div>
       {client && <ProfileDetails userId={person.id} name={person.name} />}
-      {person.role !== 'owner' && (
+      {!isBusinessAdmin(person.role) && (
         <Card className="flex flex-col gap-4 xl:col-span-2">
           <h2 className="font-bold text-[17px]">Access</h2>
           <ul className="flex w-full flex-col divide-y divide-border">

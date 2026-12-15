@@ -4,7 +4,7 @@
 //
 // Searching by name uses Search-a-licious (search.openfoodfacts.org), their search service made
 // for this; the classic /cgi/search.pl (10 searches a minute per IP) is only the fallback.
-import { roundGrams, roundKcal } from '@project180/shared'
+import { KJ_PER_KCAL, roundGrams, roundKcal } from '@project180/shared'
 import type { Bindings } from '../env'
 import {
   type BarcodeProvider,
@@ -73,7 +73,7 @@ function readProduct(p: OffProduct): ProviderProduct | null {
   const n = p.nutriments ?? {}
   // Energy: kcal when given, otherwise kJ (energy_100g is kJ) converted.
   const kj = num(n['energy-kj_100g']) ?? num(n.energy_100g)
-  const kcal = num(n['energy-kcal_100g']) ?? (kj === null ? null : kj / 4.184)
+  const kcal = num(n['energy-kcal_100g']) ?? (kj === null ? null : kj / KJ_PER_KCAL)
   const protein = num(n.proteins_100g)
   // Without calories or protein there is nothing useful to log.
   if (kcal === null && protein === null) return null

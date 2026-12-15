@@ -1,4 +1,4 @@
-import { isClient, messageInput, messageReadInput } from '@project180/shared'
+import { isMember, messageInput, messageReadInput } from '@project180/shared'
 import { Hono } from 'hono'
 import { managedPerson } from '../access'
 import { inbox, loadThread, markRead, postMessage, unreadForStaff } from '../chat'
@@ -9,7 +9,7 @@ import { requireAdmin, requireUser } from '../middleware'
 /** A client you manage, by id; anyone else (or anyone who isn't a client) is 404. */
 async function managedClient(c: { var: AppEnv['Variables'] }, id: string) {
   const person = await managedPerson(c.var.db, c.var.user, parseId(id))
-  if (!isClient(person.role)) notFound('User not found')
+  if (!isMember(person.role)) notFound('User not found')
   return person
 }
 

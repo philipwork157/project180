@@ -121,7 +121,7 @@ describe('check-ins', () => {
   it('only the client’s own coach reaches them; clients never reach the coach routes', async () => {
     const { member } = await setupHousehold()
     const id = await clientId(member)
-    await createAdmin(OTHER, 'owner', 'Other Gym')
+    await createAdmin(OTHER, 'business_admin', 'Other Gym')
     const other = await signIn(OTHER.email, OTHER.password)
     expect((await call(`/admin/users/${id}/check-ins`, { cookie: other })).status).toBe(404)
     expect(

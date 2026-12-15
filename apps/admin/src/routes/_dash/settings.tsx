@@ -8,7 +8,7 @@ import {
 } from '@project180/client'
 import {
   type FoodPhotoSettings,
-  isOwner,
+  isBusinessAdmin,
   isStaff,
   MAX_FOOD_PHOTOS_PER_DAY,
   type Me,
@@ -79,7 +79,7 @@ function SettingsPage() {
               title="Food photos"
               description="Lets clients take a photo of a meal or a nutrition label in the app's Fuel tab and get the calories and protein estimated. Typing food in always works."
             >
-              <FoodPhotoStatus canChange={isOwner(me.role)} />
+              <FoodPhotoStatus canChange={isBusinessAdmin(me.role)} />
             </Section>
             <Section
               title="Build with Claude"
@@ -133,7 +133,7 @@ function NameForm({ me }: { me: Me }) {
             />
           )}
         </Field>
-        <Field label="Email" hint="Ask an owner to change it.">
+        <Field label="Email" hint="Ask an admin to change it.">
           {(id) => <Input id={id} value={me.email} readOnly disabled />}
         </Field>
       </div>
@@ -283,7 +283,7 @@ function FoodPhotoStatus({ canChange }: { canChange: boolean }) {
         <PhotoLimitForm perDay={f.perDay} />
       ) : (
         <p className="text-[13px] text-ink-muted">
-          Up to {f.perDay} photos a day per client. Only an owner can change this.
+          Up to {f.perDay} photos a day per client. Only an admin can change this.
         </p>
       )}
     </div>
@@ -327,7 +327,7 @@ function PhotoLimitForm({ perDay }: { perDay: number }) {
       <div className="w-full sm:w-64">
         <Field
           label="Photos per client per day"
-          hint={`0 to ${MAX_FOOD_PHOTOS_PER_DAY}. Owners aren’t held to it.`}
+          hint={`0 to ${MAX_FOOD_PHOTOS_PER_DAY}. Admins aren’t held to it.`}
         >
           {(id) => (
             <Input

@@ -23,11 +23,13 @@ import {
   D1_LIMIT_BYTES,
   type DatabaseSummary,
   type ErrorSummary,
+  isBusinessAdmin,
   type PlatformBusiness,
   type PlatformCoach,
   type PlatformHealth,
   type PlatformPeople,
   type SignInSummary,
+  STAFF_ROLES,
   type StarterLibrary,
   starterLibraryInput,
   todayIn,
@@ -55,7 +57,7 @@ import { notFound, parseBody } from '../errors'
 import { requirePlatform, requireUser } from '../middleware'
 import { claudeConfig, setClaudeFeature } from '../settings'
 import { setStarterBusiness, starterBusinessId } from '../starter'
-import { signedInSql } from '../users'
+import { signedInSql, staffRolesSql } from '../users'
 
 /** Midnight on the first of a month in Johannesburg (UTC+2 all year). */
 const monthStart = (yearMonth: string) => new Date(`${yearMonth}-01T00:00:00+02:00`)
@@ -265,7 +267,7 @@ export const platformRoutes = new Hono<AppEnv>()
         .from(errorEvents)
         .where(gte(errorEvents.createdAt, new Date(now - 60 * 60 * 1000))),
       db.select().from(errorEvents).orderBy(desc(errorEvents.id)).limit(50),
-      db.select({ n: count() }).from(users).where(eq(users.role, 'platform')),
+      db.select({ n: count() }).from(users).where(eq(users.role, 'platform_admin')),
     ])
     const errors: ErrorSummary = {
       last24h: day?.n ?? 0,
@@ -366,7 +368,7 @@ export const platformRoutes = new Hono<AppEnv>()
         })
         .from(users)
         .leftJoin(businesses, eq(businesses.id, users.businessId))
-        .where(inArray(users.role, ['owner', 'admin']))
+        .where(inArray(users.role, STAFF_ROLES))
         .orderBy(sql`${businesses.name} collate nocase`, sql`${users.name} collate nocase`),
       db
         .select({ coachId: users.coachId, n: count() })
@@ -390,7 +392,7 @@ export const platformRoutes = new Hono<AppEnv>()
       id: s.id,
       name: s.name,
       email: s.email,
-      role: s.role === 'owner' ? 'owner' : 'admin',
+      role: isBusinessAdmin(s.role) ? 'business_admin' : 'coach',
       businessId: s.businessId,
       business: s.business,
       clients: clientsOf.get(s.id) ?? 0,
@@ -497,20 +499,22 @@ export const platformRoutes = new Hono<AppEnv>()
     const [[totals], people, newBusinesses, newPeople, spend, starter] = await Promise.all([
       db
         .select({
-          coaches: sql<number>`coalesce(sum(case when ${users.role} in ('owner', 'admin') then 1 else 0 end), 0)`,
+          coaches: sql<number>`coalesce(sum(case when ${users.role} in (${staffRolesSql()}) then 1 else 0 end), 0)`,
           clients: sql<number>`coalesce(sum(case when ${users.role} = 'member' and ${users.businessId} is not null then 1 else 0 end), 0)`,
           onOwn: sql<number>`coalesce(sum(case when ${users.role} = 'member' and ${users.businessId} is null then 1 else 0 end), 0)`,
           unconfirmed: sql<number>`coalesce(sum(case when ${users.emailVerified} = 0 then 1 else 0 end), 0)`,
-          activeWeek: sql<number>`coalesce(sum(case when ${users.role} <> 'platform' and ${users.lastSeenAt} >= ${weekAgo.getTime()} then 1 else 0 end), 0)`,
+          activeWeek: sql<number>`coalesce(sum(case when ${users.role} <> 'platform_admin' and ${users.lastSeenAt} >= ${weekAgo.getTime()} then 1 else 0 end), 0)`,
         })
         .from(users),
       db
         .select({
           businessId: users.businessId,
-          coaches: sql<number>`coalesce(sum(case when ${users.role} in ('owner', 'admin') then 1 else 0 end), 0)`,
+          coaches: sql<number>`coalesce(sum(case when ${users.role} in (${staffRolesSql()}) then 1 else 0 end), 0)`,
           clients: sql<number>`coalesce(sum(case when ${users.role} = 'member' then 1 else 0 end), 0)`,
           lastSeen: sql<number | null>`max(${users.lastSeenAt})`,
-          ownerId: sql<number | null>`min(case when ${users.role} = 'owner' then ${users.id} end)`,
+          ownerId: sql<
+            number | null
+          >`min(case when ${users.role} = 'business_admin' then ${users.id} end)`,
         })
         .from(users)
         .where(isNotNull(users.businessId))

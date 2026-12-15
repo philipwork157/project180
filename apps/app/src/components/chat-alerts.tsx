@@ -1,5 +1,5 @@
 import { meQuery, myChatQuery, myChatUnreadQuery } from '@project180/client'
-import { type ChatMessage, isClient } from '@project180/shared'
+import { type ChatMessage, isMember } from '@project180/shared'
 import { IconButton } from '@project180/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
@@ -18,7 +18,7 @@ const SHOW_MS = 6_000
  */
 export function ChatAlerts() {
   const me = useQuery(meQuery).data
-  const client = !!me && !me.mustChangePassword && isClient(me.role)
+  const client = !!me && !me.mustChangePassword && isMember(me.role)
   useEffect(() => {
     // Signed out, or not a client: no number on the icon.
     if (!client) setIconBadge(0)

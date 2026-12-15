@@ -9,7 +9,7 @@ import {
   type ExerciseInput,
   exerciseInput,
   exercisePhotos,
-  isOwner,
+  isBusinessAdmin,
   MUSCLE_GROUP_LABELS,
   MUSCLE_GROUPS,
   type MuscleGroup,
@@ -125,7 +125,7 @@ function ExercisesPage() {
     }
   }
 
-  const canEdit = (ex: Exercise) => ex.createdBy === me.id || isOwner(me.role)
+  const canEdit = (ex: Exercise) => ex.createdBy === me.id || isBusinessAdmin(me.role)
 
   return (
     <>

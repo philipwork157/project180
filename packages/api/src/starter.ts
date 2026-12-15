@@ -5,6 +5,7 @@ import { appSettings, type Db, programDays, programs, users } from '@project180/
 import type { StarterProgram } from '@project180/shared'
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { runSqlBatch } from './batch'
+import { staffRolesSql } from './users'
 
 export const STARTER_KEY = 'starter_business_id'
 
@@ -60,7 +61,7 @@ export async function copyStarterLibrary(db: Db, businessId: number, ownerId: nu
       select name, description, estimated_minutes, ${ownerId}, id, ${now}, ${now}
       from workouts
       where client_id is null and archived_at is null and quick = 0
-        and created_by in (select id from users where business_id = ${starter} and role in ('owner', 'admin'))`,
+        and created_by in (select id from users where business_id = ${starter} and role in (${staffRolesSql()}))`,
     sql`insert into workout_groups (workout_id, group_number, kind, rounds, work_seconds, rest_seconds)
       select nw.id, g.group_number, g.kind, g.rounds, g.work_seconds, g.rest_seconds
       from workout_groups g
@@ -94,7 +95,7 @@ export function starterProgramsWhere() {
 
 /** Staff of the starter business, as a subquery. */
 function staffOfStarter() {
-  return sql`(select ${users.id} from ${users} where ${users.businessId} = ${starterBusinessSql} and ${users.role} in ('owner', 'admin'))`
+  return sql`(select ${users.id} from ${users} where ${users.businessId} = ${starterBusinessSql} and ${users.role} in (${staffRolesSql()}))`
 }
 
 /** The ready-made programs someone without a coach can start, with their days a week. */

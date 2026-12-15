@@ -3,6 +3,7 @@
 // from Anthropic's pricing page (November 2026); a call's cost is worked out when it's made
 // and saved with it, so old totals stay right when prices change.
 import { z } from 'zod'
+import type { StaffRole } from './enums'
 
 /** The parts of the app that call Claude. */
 export const CLAUDE_FEATURES = ['food_photo', 'workout_builder', 'program_builder'] as const
@@ -195,7 +196,7 @@ export interface PlatformCoach {
   id: number
   name: string
   email: string
-  role: 'owner' | 'admin'
+  role: StaffRole
   /** The business they belong to. */
   businessId: number | null
   business: string | null

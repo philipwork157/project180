@@ -1,7 +1,8 @@
 import { planQuery, statsQuery } from '@project180/client'
 import {
   formatNumber,
-  isClient,
+  isMember,
+  isOnOwn,
   type Me,
   type MyPlan,
   type PlanDay,
@@ -15,6 +16,7 @@ import { motion } from 'motion/react'
 import { useState } from 'react'
 import { CheckInCard } from '../../components/check-in'
 import { Elapsed } from '../../components/elapsed'
+import { HabitsCard } from '../../components/habits-card'
 import { InvitationCards } from '../../components/invitation-card'
 import { NotificationsButton } from '../../components/notifications'
 import { QuickWorkoutEntry } from '../../components/quick-workout'
@@ -75,7 +77,7 @@ function TodayPage() {
       />
 
       {/* On their own: an invitation from a coach shows first, so it's never missed. */}
-      {isClient(me.role) && me.coachId === null && <InvitationCards />}
+      {isOnOwn(me) && <InvitationCards />}
 
       {activeSession && (
         <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
@@ -112,7 +114,7 @@ function TodayPage() {
         </motion.div>
       )}
 
-      {isClient(me.role) && (
+      {isMember(me.role) && (
         <CheckInCard today={p?.today ?? todayIn(me.timezone)} openOnLoad={openCheckIn} />
       )}
       {weighIn.status && <WeighInCard status={weighIn.status} onOpen={() => setWeighing(true)} />}
@@ -162,11 +164,13 @@ function TodayPage() {
       ) : (
         <>
           <NoPlan />
-          {isClient(me.role) && me.coachId === null && <StarterPrograms timezone={me.timezone} />}
+          {isOnOwn(me) && <StarterPrograms timezone={me.timezone} />}
         </>
       )}
 
       {showQuick && <QuickWorkoutEntry prominent={!planned} />}
+
+      <HabitsCard date={p?.today ?? todayIn(me.timezone)} isToday wide />
 
       <section>
         <h2 className="mb-3 font-bold text-[17px]">This week</h2>
@@ -334,7 +338,7 @@ function shortDate(date: string) {
  */
 function NoPlan() {
   const { me } = Route.useRouteContext()
-  const onOwn = isClient(me.role) && me.coachId === null
+  const onOwn = isOnOwn(me)
   return (
     <section
       className={cn(
@@ -360,7 +364,7 @@ function NoPlan() {
 
 /** "Coached by Cara · Cara Coaching" for clients; nothing for staff or people on their own. */
 function coachedBy(me: Me) {
-  if (!isClient(me.role) || !me.coachName) return undefined
+  if (!isMember(me.role) || !me.coachName) return undefined
   return me.businessName && me.businessName !== me.coachName
     ? `Coached by ${me.coachName} · ${me.businessName}`
     : `Coached by ${me.coachName}`

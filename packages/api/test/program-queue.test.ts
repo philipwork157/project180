@@ -165,7 +165,7 @@ describe('queueing the next program', () => {
     const { admin, member, memberId, week1, week2 } = await household()
     await assign(admin, memberId, week1, today())
     const queued = await assign(admin, memberId, week2, addDays(today(), 7))
-    await call('/admin/users', { method: 'POST', cookie: admin, body: { ...COACH, role: 'admin' } })
+    await call('/admin/users', { method: 'POST', cookie: admin, body: { ...COACH, role: 'coach' } })
     const coach = await signIn(COACH.email, COACH.password)
 
     const theirs = await weekProgram(coach, 'Kim plan')

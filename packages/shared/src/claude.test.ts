@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { claudeCostMicros, claudeFeatureUpdate, formatUsd, readClaudeUsage } from './claude'
-import { canUseAdmin, isPlatform, isStaff } from './enums'
+import { canUseAdmin, isPlatformAdmin, isStaff } from './enums'
 
 const usage = (inputTokens: number, outputTokens: number, cacheRead = 0, cacheWrite = 0) => ({
   inputTokens,
@@ -62,9 +62,9 @@ describe('claudeFeatureUpdate', () => {
 
 describe('platform role', () => {
   it('can use the admin but is never staff', () => {
-    expect(canUseAdmin('platform')).toBe(true)
-    expect(isStaff('platform')).toBe(false)
-    expect(isPlatform('platform')).toBe(true)
+    expect(canUseAdmin('platform_admin')).toBe(true)
+    expect(isStaff('platform_admin')).toBe(false)
+    expect(isPlatformAdmin('platform_admin')).toBe(true)
     expect(canUseAdmin('member')).toBe(false)
   })
 })

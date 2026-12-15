@@ -38,7 +38,7 @@ describe('who can see what', () => {
     await setupHousehold()
     // Signed in to the dashboard itself: the phone app's cookie would only ever get a 401 there.
     const owner = await signInAdminApp(ADMIN.email, ADMIN.password)
-    await createAdmin(COACH, 'admin')
+    await createAdmin(COACH, 'coach')
     const coach = await signInAdminApp(COACH.email, COACH.password)
     for (const cookie of [owner, coach]) {
       for (const path of PLATFORM_ROUTES) {

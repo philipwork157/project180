@@ -5,7 +5,7 @@
 // another business is theirs to see or manage. The platform admin's own account belongs to no
 // business, so no owner ever sees it, and they see nobody (they're not staff).
 import { type Db, users } from '@project180/db'
-import { isOwner, isStaff, type Me, type Role } from '@project180/shared'
+import { isBusinessAdmin, isPlatformAdmin, isStaff, type Me, type Role } from '@project180/shared'
 import { and, eq, or } from 'drizzle-orm'
 import { notFound } from './errors'
 
@@ -23,15 +23,15 @@ export function canManage(
   person: { id: number; coachId: number | null; role?: Role; businessId: number | null },
 ): boolean {
   if (person.id === me.id) return true
-  if (person.role === 'platform') return false
-  if (isOwner(me.role)) return me.businessId !== null && person.businessId === me.businessId
+  if (isPlatformAdmin(person.role)) return false
+  if (isBusinessAdmin(me.role)) return me.businessId !== null && person.businessId === me.businessId
   return isStaff(me.role) && person.coachId === me.id
 }
 
 /** SQL filter on `users` for the people `me` may see. */
 export function managedUsers(me: Me) {
   // Owners see everyone in their own business (never the platform admin, who has none).
-  if (isOwner(me.role))
+  if (isBusinessAdmin(me.role))
     return me.businessId === null ? eq(users.id, me.id) : eq(users.businessId, me.businessId)
   if (isStaff(me.role)) return or(eq(users.id, me.id), eq(users.coachId, me.id))
   return eq(users.id, me.id)

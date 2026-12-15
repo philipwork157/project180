@@ -281,12 +281,13 @@ function WaterGoalSheet({
 }) {
   return (
     <Sheet open={open} onClose={onClose} label="Daily water goal">
-      {open && <GoalForm goalMl={goalMl} onDone={onClose} />}
+      {open && <WaterGoalForm goalMl={goalMl} onDone={onClose} />}
     </Sheet>
   )
 }
 
-function GoalForm({ goalMl, onDone }: { goalMl: number | null; onDone: () => void }) {
+/** The daily water goal (also used in the habits editor). */
+export function WaterGoalForm({ goalMl, onDone }: { goalMl: number | null; onDone: () => void }) {
   const [text, setText] = useState(litresText(goalMl ?? 3000))
   const save = useWaterGoal(onDone)
   const ml = litresToMl(text)

@@ -330,6 +330,27 @@
       "when": 1795253981691,
       "tag": "0046_invitation_emailed_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1796372416333,
+      "tag": "0047_daily_habits",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1796381852969,
+      "tag": "0048_habit_fill",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1796390508154,
+      "tag": "0049_roles_renamed",
+      "breakpoints": true
     }
   ]
 }

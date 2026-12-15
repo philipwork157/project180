@@ -26,8 +26,8 @@ import {
   type EnrollmentImpact,
   feedbackInput,
   isActiveNow,
-  isClient,
-  isOwner,
+  isBusinessAdmin,
+  isMember,
   isoDate,
   isStaff,
   type Me,
@@ -43,6 +43,7 @@ import {
   restartProgramInput,
   resumeWeek,
   type SessionSummary,
+  STAFF_ROLES,
   startDateForWeek,
   todayIn,
   type UpcomingProgram,
@@ -87,6 +88,7 @@ import { createUserWithPassword, setPassword, signedInSql } from '../users'
 import { adminCheckInRoutes } from './check-ins'
 import { assignProgram } from './enrollments'
 import { adminFoodRoutes } from './food'
+import { adminHabitRoutes } from './habits'
 import { createInvitation, onTheirOwn } from './invitations'
 import { buildPlan } from './me'
 import { deleteClientProgram, findVisibleProgram } from './programs'
@@ -391,16 +393,16 @@ export const adminUserRoutes = new Hono<AppEnv>()
     if (!parsed.success) throw new HTTPException(400, { message: 'Bad search' })
     const input = parsed.data
     // Coaches only ever see their own clients (and themselves).
-    const view = isOwner(me.role) || input.view === 'me' ? input.view : 'mine'
-    const isMember = eq(users.role, 'member')
+    const view = isBusinessAdmin(me.role) || input.view === 'me' ? input.view : 'mine'
+    const memberRows = eq(users.role, 'member')
     const tab =
       view === 'me'
         ? eq(users.id, me.id)
         : view === 'team'
           ? ne(users.role, 'member')
           : view === 'clients'
-            ? isMember
-            : and(isMember, eq(users.coachId, me.id))
+            ? memberRows
+            : and(memberRows, eq(users.coachId, me.id))
     const pattern = `%${input.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`
     const search = input.q
       ? or(
@@ -503,11 +505,11 @@ export const adminUserRoutes = new Hono<AppEnv>()
   /** Staff in their business who can coach (owners only): for picking someone's coach. */
   .get('/coaches', async (c) => {
     const me = c.var.user
-    if (!isOwner(me.role)) forbidden('Only an owner can see every coach')
+    if (!isBusinessAdmin(me.role)) forbidden('Only an admin can see every coach')
     const rows = await c.var.db
       .select({ id: users.id, name: users.name, role: users.role })
       .from(users)
-      .where(and(inArray(users.role, ['owner', 'admin']), managedUsers(me)))
+      .where(and(inArray(users.role, STAFF_ROLES), managedUsers(me)))
       .orderBy(asc(users.name))
     return c.json({ coaches: rows })
   })
@@ -526,13 +528,14 @@ export const adminUserRoutes = new Hono<AppEnv>()
     const { db, user: me } = c.var
     const env = c.env
     const input = await parseBody(c.req.raw, createUserInput)
-    if (isStaff(input.role) && !isOwner(me.role)) forbidden('Only an owner can add coaches')
-    const viaLink = isClient(input.role) && !input.password
+    if (isStaff(input.role) && !isBusinessAdmin(me.role)) forbidden('Only an owner can add coaches')
+    const viaLink = isMember(input.role) && !input.password
     if (!viaLink && !input.password)
       throw new HTTPException(400, { message: 'password: Choose a temporary password' })
     // A client is coached by whoever adds them, unless an owner picks another coach.
-    const pickedCoach = isClient(input.role) && isOwner(me.role) ? (input.coachId ?? null) : null
-    const coachId = isClient(input.role) ? (pickedCoach ?? me.id) : null
+    const pickedCoach =
+      isMember(input.role) && isBusinessAdmin(me.role) ? (input.coachId ?? null) : null
+    const coachId = isMember(input.role) ? (pickedCoach ?? me.id) : null
     // Programs stay between a client and their own coach: their coach assigns one later.
     if (input.program && coachId !== me.id)
       throw new HTTPException(400, { message: 'Only their coach can give them a program' })
@@ -595,7 +598,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
       ? await assignProgram(db, me, user.id, input.program.programId, input.program.startDate)
       : null
     // Their first check-in: only with their own coach (check-ins are coaching).
-    if (input.checkIn && isClient(user.role) && coachId === me.id)
+    if (input.checkIn && isMember(user.role) && coachId === me.id)
       await db.insert(checkIns).values({
         clientId: user.id,
         coachId: me.id,
@@ -659,10 +662,10 @@ export const adminUserRoutes = new Hono<AppEnv>()
    */
   .delete('/:id', async (c) => {
     const { db, user: me } = c.var
-    if (!isOwner(me.role)) forbidden('Only an owner can delete people')
+    if (!isBusinessAdmin(me.role)) forbidden('Only an owner can delete people')
     const person = await managedPerson(db, me, parseId(c.req.param('id')))
     if (person.id === me.id) forbidden('You can’t delete yourself')
-    if (person.role === 'owner') forbidden('Owners can’t be deleted')
+    if (isBusinessAdmin(person.role)) forbidden('Admins can’t be deleted')
     const result: DeletePersonResult = await deletePersonForGood(db, person.id, me.id)
     await audit(db, {
       action: 'user.deleted',
@@ -681,7 +684,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
   .put('/:id/quick-workouts', async (c) => {
     const { db } = c.var
     const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
-    if (!isClient(person.role)) forbidden('Coaches and owners can always build their own')
+    if (!isMember(person.role)) forbidden('Coaches and owners can always build their own')
     const { enabled } = await parseBody(c.req.raw, quickWorkoutsAccessInput)
     await db.update(users).set({ quickWorkouts: enabled }).where(eq(users.id, person.id))
     return c.json({ quickWorkouts: { enabled, always: false } satisfies QuickWorkoutsAccess })
@@ -689,9 +692,9 @@ export const adminUserRoutes = new Hono<AppEnv>()
   /** Hand a client to another coach (owners only). */
   .patch('/:id/coach', async (c) => {
     const { db, user: me } = c.var
-    if (!isOwner(me.role)) forbidden('Only an owner can change who coaches whom')
+    if (!isBusinessAdmin(me.role)) forbidden('Only an owner can change who coaches whom')
     const person = await managedPerson(db, me, parseId(c.req.param('id')))
-    if (!isClient(person.role)) forbidden('Only clients have a coach')
+    if (!isMember(person.role)) forbidden('Only clients have a coach')
     const { coachId } = await parseBody(c.req.raw, assignCoachInput)
     await assertCoach(db, me, coachId)
     await db.update(users).set({ coachId }).where(eq(users.id, person.id))
@@ -720,8 +723,9 @@ export const adminUserRoutes = new Hono<AppEnv>()
     const person = await managedPerson(db, me, parseId(c.req.param('id')))
     const { blocked } = await parseBody(c.req.raw, blockAccessInput)
     if (person.id === me.id) forbidden('You can’t block yourself')
-    if (person.role === 'owner') forbidden('An owner can’t be blocked')
-    if (isStaff(person.role) && !isOwner(me.role)) forbidden('Only an owner can block a coach')
+    if (isBusinessAdmin(person.role)) forbidden('An admin can’t be blocked')
+    if (isStaff(person.role) && !isBusinessAdmin(me.role))
+      forbidden('Only an owner can block a coach')
     if (!blocked) {
       await db.update(users).set({ blockedAt: null }).where(eq(users.id, person.id))
       await audit(db, {
@@ -748,8 +752,8 @@ export const adminUserRoutes = new Hono<AppEnv>()
   .post('/:id/password', async (c) => {
     const { db, user: me } = c.var
     const person = await managedPerson(db, me, parseId(c.req.param('id')))
-    if (person.role === 'owner' && person.id !== me.id)
-      forbidden('Owners change their own password')
+    if (isBusinessAdmin(person.role) && person.id !== me.id)
+      forbidden('Admins change their own password')
     const { password, sendEmail: notify } = await parseBody(c.req.raw, resetPasswordInput)
     await setPassword(c.var.auth, person.id, password)
     if (person.id !== me.id) {
@@ -1079,4 +1083,6 @@ export const adminUserRoutes = new Hono<AppEnv>()
   .route('/', adminFoodRoutes)
   /** Their water and daily water goal (routes/water.ts). */
   .route('/', adminWaterRoutes)
+  /** Their daily habits and step goal (routes/habits.ts). */
+  .route('/', adminHabitRoutes)
   .route('/', adminCheckInRoutes)

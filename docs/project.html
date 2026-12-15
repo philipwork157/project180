@@ -107,7 +107,7 @@
 <header class="hero">
   <div class="kicker">Project 180 · TRAIN. FUEL. FEEL. LIVE.</div>
   <h1>How Project 180 works</h1>
-  <p>The stack, how the code is laid out, who can see what, every script, the environment and how to ship. Updated with every change. Last updated <b>21 November 2026</b>.</p>
+  <p>The stack, how the code is laid out, who can see what, every script, the environment and how to ship. Updated with every change. Last updated <b>4 December 2026</b>.</p>
 </header>
 
 <div class="layout">
@@ -118,6 +118,7 @@
     <a href="#people">Roles and businesses</a>
     <a href="#accounts">Sign-up and accounts</a>
     <a href="#sports">Coaching any sport</a>
+    <a href="#habits">Daily habits</a>
     <a href="#claude">Claude and costs</a>
     <a href="#scripts">Scripts</a>
     <a href="#database">Database and migrations</a>
@@ -136,7 +137,7 @@
       <p class="lead">Two apps on Cloudflare sharing one API and one database.</p>
       <div class="grid">
         <div class="tile"><b>Phone app (PWA)</b><span>Clients and people on their own: training, food, water, progress, coach chat. <br>Live <a href="https://project180.co.za">project180.co.za</a> · Dev <a href="https://dev.project180.co.za">dev.project180.co.za</a> · Local :5173</span></div>
-        <div class="tile"><b>Admin dashboard</b><span>Coaches and owners manage clients and the library; the platform admin's Platform page. <br>Live <a href="https://admin.project180.co.za">admin.project180.co.za</a> · Dev <a href="https://admin-dev.project180.co.za">admin-dev.project180.co.za</a> · Local :5174</span></div>
+        <div class="tile"><b>Admin dashboard</b><span>Coaches and admins manage clients and the library; the platform admin's Platform page. <br>Live <a href="https://admin.project180.co.za">admin.project180.co.za</a> · Dev <a href="https://admin-dev.project180.co.za">admin-dev.project180.co.za</a> · Local :5174</span></div>
         <div class="tile"><b>API</b><span>Hono on Cloudflare Workers at <code>/api</code> in both apps (each app has its own Worker and sign-in cookie). Locally the admin proxies <code>/api</code> to :5173.</span></div>
         <div class="tile"><b>Database</b><span>Cloudflare D1 (SQLite), one database shared by both Workers. Drizzle ORM and migrations.</span></div>
         <div class="tile"><b>Files</b><span>Cloudflare R2 bucket <code>MEDIA</code> for coaches' uploaded photos (<code>/api/media/uploads/…</code>). Stock photos are bundled in the app.</span></div>
@@ -182,15 +183,15 @@
 
     <section class="card" id="people">
       <h2>Roles and businesses</h2>
-      <p class="lead">Every owner, coach and client belongs to one <b>business</b>. Businesses never see each other.</p>
+      <p class="lead">Every admin, coach and member belongs to one <b>business</b> (except users on their own). Businesses never see each other. Roles are stored on <code>users.role</code> and defined once in <code>packages/shared/src/enums.ts</code>: <code>platform_admin</code>, <code>business_admin</code>, <code>coach</code> and <code>member</code>. A member with a coach is a <b>client</b>, without one a <b>user</b>; that comes from their coach link (<code>accountKind</code>), not a stored role.</p>
       <div class="table-wrap"><table>
         <thead><tr><th>Who</th><th>Signs in to</th><th>Sees</th><th>How they get an account</th></tr></thead>
         <tbody>
-          <tr><td><b>Platform admin</b> (you)</td><td>Admin only</td><td>The Platform pages (sidebar: Overview, Businesses, Sign-ins, Who did what, Claude, System): people, businesses, sign-ups, errors, sign-in tries, the record, Claude costs and switches, the starter library, the database and site setup. Never anyone's training, food or chats.</td><td><code>bun run admin:create</code> → p (use a separate email, e.g. <code>name+platform@gmail.com</code>).</td></tr>
-          <tr><td><b>Owner</b></td><td>Both</td><td>Everyone in their business; manages accounts. Not other coaches' programs.</td><td>Coach sign-up in the admin (makes a new business), or <code>admin:create</code>.</td></tr>
-          <tr><td><b>Coach</b></td><td>Both</td><td>Their own clients and library.</td><td>Added by an owner, or <code>admin:create</code>.</td></tr>
-          <tr><td><b>Client</b></td><td>Phone app</td><td>Only themselves. Goal weight, activity and calories are their coach's (read-only).</td><td>Invited by their coach by email (or added with a temporary password).</td></tr>
-          <tr><td><b>On their own</b></td><td>Phone app</td><td>Only themselves, plus the starter library. Edit their own goals, body and calories; pick starter programs; quick workouts.</td><td>"Create an account" in the app, then confirm their email and see the welcome wizard.</td></tr>
+          <tr><td><b>Platform admin</b> (you, <code>platform_admin</code>)</td><td>Admin only</td><td>The Platform pages (sidebar: Overview, Businesses, Sign-ins, Who did what, Claude, System): people, businesses, sign-ups, errors, sign-in tries, the record, Claude costs and switches, the starter library, the database and site setup. Never anyone's training, food or chats.</td><td><code>bun run admin:create</code> → p (use a separate email, e.g. <code>name+platform@gmail.com</code>).</td></tr>
+          <tr><td><b>Admin</b> (<code>business_admin</code>)</td><td>Both</td><td>Everyone in their business; manages accounts. Not other coaches' programs.</td><td>Coach sign-up in the admin (makes a new business), or <code>admin:create</code>.</td></tr>
+          <tr><td><b>Coach</b> (<code>coach</code>)</td><td>Both</td><td>Their own clients and library.</td><td>Added by an admin, or <code>admin:create</code>.</td></tr>
+          <tr><td><b>Client</b> (<code>member</code> with a coach)</td><td>Phone app</td><td>Only themselves. Goal weight, activity and calories are their coach's (read-only).</td><td>Invited by their coach by email (or added with a temporary password).</td></tr>
+          <tr><td><b>User</b> (<code>member</code>, no coach)</td><td>Phone app</td><td>Only themselves, plus the starter library. Edit their own goals, body and calories; pick starter programs; quick workouts.</td><td>"Create an account" in the app, then confirm their email and see the welcome wizard.</td></tr>
         </tbody>
       </table></div>
       <h3>The starter library</h3>
@@ -226,6 +227,17 @@
         <li><b>Workout builder</b>: cardio rows also take power (% FTP), cadence and climb; every row, strength included, can take an effort (RPE 1–10). Distance intervals are sets × distance with rest (6 × 800 m). The phone shows each client's own beats and watts.</li>
         <li><b>Logging</b>: cardio sets can also save average heart rate, watts and climb ("Add heart rate &amp; power" on the card); the coach's review shows them with the pace.</li>
         <li><b>Starter exercises</b>: <code>packages/db/seed/exercises-endurance.ts</code> (runs, trail, bike, swim, triathlon, Hyrox stations, powerlifting variations), added by <code>bun run db:seed</code>.</li>
+      </ul>
+    </section>
+
+    <section class="card" id="habits">
+      <h2>Daily habits</h2>
+      <p>A short checklist for each day that clients tick off instead of typing numbers, on Today and on Fuel.</p>
+      <ul>
+        <li><b>What's on it</b>: the water goal (<code>users.water_goal_ml</code>), the step goal (<code>users.step_goal</code>, new) and up to 12 habits (<code>habits</code> table): an <b>activity</b> ("Cycle 45 min") or <b>anything else</b> ("8 hours sleep"), every day or on chosen weekdays (<code>days</code>, one bit per weekday, Monday first).</li>
+        <li><b>Ticking</b>: the whole row is the button, with a round tick box (a faint tick on hover; ticking fills it lime, draws the tick, sends out a ring and sweeps the row). Water adds what's left to the goal (as drinks of at most 2 L), steps set the day to the goal, an activity is logged on Fuel with its calories (<code>habit_ticks.activity_log_id</code>; removing that activity on Fuel removes the tick). <b>Tap again to untick</b>: it takes back only what the tick added (<code>habit_fill</code>), so water or steps someone logged themselves are never removed. "Did more?" changes the steps or minutes. Routes: <code>/me/habits/water/tick</code>, <code>/me/habits/steps/tick</code>, <code>/me/habits/:id/tick</code> (POST ticks, DELETE unticks).</li>
+        <li><b>Who sets them</b>: with a coach, the coach (client page, Overview, <b>Daily habits</b> card with the last 7 days per habit); on their own, the person (the card's Edit and Profile). Coached clients can still change their water and step goals in the app, as before for water.</li>
+        <li><b>Code</b>: logic and tests in <code>packages/shared/src/habits.ts</code>; routes in <code>packages/api/src/routes/habits.ts</code> (<code>/me/habits</code>, <code>/admin/users/:id/habits</code> through <code>managedPerson</code>); forms in <code>packages/ui/src/habit-form.tsx</code>; the phone card in <code>apps/app/src/components/habits-card.tsx</code>; the coach card in <code>apps/admin/src/components/person-habits.tsx</code>. In "Download my data"; deleted with the person (cascade).</li>
       </ul>
     </section>
 
@@ -278,13 +290,14 @@
           <tr><td><code>bun run db:migrate:dev</code></td><td>Applies them to the dev database.</td></tr>
           <tr><td><code>bun run db:migrate:live</code></td><td>Applies them to the live database (<code>deploy</code> does this for you).</td></tr>
           <tr><td><code>bun run db:dev:apply</code></td><td>Make + apply to dev in one go.</td></tr>
+          <tr><td><code>bun run db:studio</code></td><td>Opens Drizzle Studio on the local database (the one <code>bun run dev</code> uses) to browse and edit rows, follow relations and run SQL. Finds the newest <code>.sqlite</code> file under <code>.wrangler/state</code> itself (<code>packages/db/scripts/studio.ts</code>, <code>drizzle.studio.config.ts</code>). Local only, never dev or live. Browsing is fine while dev runs; stop it before big edits.</td></tr>
         </tbody>
       </table></div>
       <h3>People and content</h3>
       <div class="table-wrap"><table>
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td><code>bun run admin:create</code> (<code>:dev</code>, <code>:live</code>)</td><td>Makes an owner, coach or platform admin (asks name, email, role, business, password). Refuses to turn a coach with clients or a library into the platform admin.</td></tr>
+          <tr><td><code>bun run admin:create</code> (<code>:dev</code>, <code>:live</code>)</td><td>Makes an admin, coach or platform admin (asks name, email, role, business, password). Refuses to turn a coach with clients or a library into the platform admin.</td></tr>
           <tr><td><code>bun run db:seed</code> (<code>:dev</code>, <code>:remote</code>)</td><td>Starter exercises (with photos) and workouts. Add <code>-- --business "Name"</code> for one business; otherwise the first owner's. Safe to run again.</td></tr>
           <tr><td><code>bun run db:starter</code> (<code>:dev</code>, <code>:remote</code>)</td><td>Adds the 5 ready-made starter programs and their 16 workouts to the starter library (the business picked on the Platform page; <code>-- --business "Name"</code> for another). Run its library seed first. Safe to run again: anything that already exists by name is left alone.</td></tr>
           <tr><td><code>bun run db:recipes</code> (<code>:dev</code>, <code>:remote</code>)</td><td>Starter recipes, same <code>--business</code> option.</td></tr>
@@ -307,7 +320,7 @@
         <li>Change <code>packages/db/src/schema</code>, then <code>bun run db:apply</code>. Never hand-edit a generated migration; one-off data moves are custom migrations (<code>drizzle-kit generate --custom</code>).</li>
         <li><b>Never rebuild a table on D1</b> (a <code>__new_</code> table in the SQL): it can cascade-delete child rows. Add nullable columns, new tables or indexes instead.</li>
         <li>D1 takes at most 100 values per statement: multi-row inserts use <code>insertMany</code> + <code>runAll</code>.</li>
-        <li>Latest migrations: <code>0031_claude_calls</code>, <code>0032_food_extras</code>, <code>0033_businesses</code>, <code>0034_businesses_backfill</code> (moves the original gym into "Project 180"), <code>0035_email_tokens</code>, <code>0036_onboarding</code>, <code>0037_terms</code>, <code>0038_records</code> (invitations, who-did-what record, errors), <code>0039_sign_ins</code>, <code>0040_favourites</code>, <code>0041_check_ins</code>, <code>0042_invitation_user</code> (links an invitation to the account a coach set up; added column only, deleting a person clears it in <code>deletePersonForGood</code>), <code>0043_endurance_profile</code> (race goal and endurance numbers on <code>client_profiles</code>), <code>0044_endurance_workouts</code> (power, cadence, effort and climb targets on workout and session rows; heart rate, watts and climb on <code>set_logs</code>), <code>0045_invitation_emailed</code> (<code>invitations.emailed_at</code>: null = not sent yet) and <code>0046_invitation_emailed_backfill</code> (marks older invitations as emailed). All only add columns or fill one.</li>
+        <li>Latest migrations: <code>0031_claude_calls</code>, <code>0032_food_extras</code>, <code>0033_businesses</code>, <code>0034_businesses_backfill</code> (moves the original gym into "Project 180"), <code>0035_email_tokens</code>, <code>0036_onboarding</code>, <code>0037_terms</code>, <code>0038_records</code> (invitations, who-did-what record, errors), <code>0039_sign_ins</code>, <code>0040_favourites</code>, <code>0041_check_ins</code>, <code>0042_invitation_user</code> (links an invitation to the account a coach set up; added column only, deleting a person clears it in <code>deletePersonForGood</code>), <code>0043_endurance_profile</code> (race goal and endurance numbers on <code>client_profiles</code>), <code>0044_endurance_workouts</code> (power, cadence, effort and climb targets on workout and session rows; heart rate, watts and climb on <code>set_logs</code>), <code>0045_invitation_emailed</code> (<code>invitations.emailed_at</code>: null = not sent yet) and <code>0046_invitation_emailed_backfill</code> (marks older invitations as emailed) <code>0047_daily_habits</code> (new <code>habits</code> and <code>habit_ticks</code> tables, <code>users.step_goal</code>) <code>0048_habit_fill</code> (<code>water_logs.habit_fill</code>, <code>step_logs.habit_fill</code> and <code>steps_before</code>: what a checklist tick added, so unticking takes back only that) and <code>0049_roles_renamed</code> (renames stored roles: owner → business_admin, admin → coach, platform → platform_admin; an update only). All only add tables or columns or fill one.</li>
       </ul>
     </section>
 
@@ -383,7 +396,7 @@ bun run deploy         # live, when dev looks right</code></pre>
       <pre><code>bun run check
 bunx wrangler login        # once, for the safety check
 bun run deploy             # checks, applies every migration to the live database, deploys both apps
-bun run admin:create:live  # your platform admin (name+platform@…), then your owner account</code></pre>
+bun run admin:create:live  # your platform admin (name+platform@…), then your admin account</code></pre>
       <ul>
         <li>Pick the starter library on Platform → Businesses, then fill it: <code>bun run db:seed:remote -- --business "Starter library"</code> and <code>bun run db:recipes:remote -- --business "Starter library"</code>.</li>
         <li>Check: Platform → System shows every key as set up and sends a test email; sign up on the live app with a real inbox; open both sites with the browser console open and look for errors.</li>
@@ -427,6 +440,11 @@ bun run admin:create:live  # your platform admin (name+platform@…), then your 
     <section class="card" id="changes">
       <h2>Latest changes</h2>
       <ul class="log">
+        <li><span class="pill">4 Dec</span> Clearer roles: <code>platform_admin</code> (the developer), <code>business_admin</code> (runs a gym or a coach's own business; was owner), <code>coach</code> (was admin) and <code>member</code>. A member with a coach shows as a <b>client</b>, without one as a <b>user</b> (<code>accountKind</code>, from the coach link). Every role check goes through the helpers in <code>packages/shared/src/enums.ts</code>; no role strings elsewhere. <code>bun run admin:create</code> now asks Admin / coach / platform admin [A/c/p]. Migration <code>0049_roles_renamed</code>; sign-ins from before it keep working.</li>
+        <li><span class="pill">4 Dec</span> Daily habits checklist redesigned: a clear round tick box on every row, a spring fill with a drawn tick, a ring and a lime sweep when ticked, and tap again to untick (water, steps, activities, anything). Fixes ticking a water goal over 2 L ("Couldn’t save that"): the top-up is now saved as drinks of at most 2 L. Migration <code>0048_habit_fill</code>.</li>
+        <li><span class="pill">4 Dec</span> Daily habits. Coaches set a water goal, a step goal and habits like "Cycle 45 min" (on chosen days) or "8 hours sleep" on the client's Overview, and see the last 7 days for each. Clients tick them off on Today and Fuel in one tap: water fills up to the goal, steps go to the goal and an activity is logged with its calories, with "Did more?" and Undo. People on their own set up their own list (Profile or the card's Edit). Migration <code>0047_daily_habits</code>; no new secrets or scheduled jobs.</li>
+        <li><span class="pill">22 Nov</span> <code>bun run db:studio</code> opens Drizzle Studio on your local database in the browser, with your schema and relations. Adds <code>@libsql/client</code> (dev only, in packages/db) so drizzle-kit can open the SQLite file; run <code>bun install</code> once.</li>
+        <li><span class="pill">21 Nov</span> Kilojoules next to calories when you scan a barcode or take a food photo: the label line, each food and the "Adds" total show kJ too (for example 250 kcal (1 046 kJ)). kJ is worked out from kcal (× 4.184, <code>kjLabel</code> / <code>kcalToKj</code> in packages/shared/src/food.ts), never stored, so no migration.</li>
         <li><span class="pill">21 Nov</span> Starter programs for people on their own, from code: <code>bun run db:starter</code> (and <code>:dev</code>, <code>:remote</code>) adds Beginner Full Body (3 days), Push Pull Legs (3 and 6 days), Upper Lower (4 days) and Fat Loss: Strength &amp; Cardio (4 days) to the starter library, with warm-ups, cool-downs, effort targets, a weekly weigh-in and a progression note each week. Data in <code>packages/db/seed/starter-programs.ts</code>.</li>
         <li><span class="pill">21 Nov</span> Add client no longer emails straight away: the client is set up and nothing is sent until you choose. Send the link from the last screen (Email the link, Send on WhatsApp, Copy message) or later from Waiting to join on Clients (Email the link, Copy the link), where each person shows "Not sent yet" or when it was emailed. Every new link replaces the older one. Migrations <code>0045_invitation_emailed</code> and <code>0046_invitation_emailed_backfill</code>.</li>
         <li><span class="pill">21 Nov</span> Coach any sport. More training focuses (bodybuilding, powerlifting, trail running, cycling, swimming, Hyrox, CrossFit, sport-specific), one race or competition per client with goal time and PB, and endurance numbers (max/resting heart rate, threshold pace, FTP) that make zones and power targets personal. The workout builder adds power, cadence, climb and effort (RPE, strength too); the phone logs heart rate, watts and climb on cardio sets. About 40 new starter exercises. Migrations <code>0043_endurance_profile</code> and <code>0044_endurance_workouts</code>.</li>

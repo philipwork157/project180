@@ -21,7 +21,7 @@ import { and, count, eq, isNull } from 'drizzle-orm'
 /**
  * Deletes them and everything they logged in one batch (all of it or none of it). What other
  * people still use (clients they coach, library they built) is handed to `handTo` first. Their
- * food, water, chats, sign-ins and profile go with them (the database cascades those).
+ * food, water, habits, chats, sign-ins and profile go with them (the database cascades those).
  */
 export async function deletePersonForGood(
   db: Db,

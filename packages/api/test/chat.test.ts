@@ -12,11 +12,11 @@ const LEE = { name: 'Client Lee', email: 'lee@example.com', password: 'client-pa
 async function team() {
   await createAdmin()
   const owner = await signIn(ADMIN.email, ADMIN.password)
-  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'admin' } })
+  await call('/admin/users', { method: 'POST', cookie: owner, body: { ...COACH, role: 'coach' } })
   await call('/admin/users', {
     method: 'POST',
     cookie: owner,
-    body: { ...OTHER_COACH, role: 'admin' },
+    body: { ...OTHER_COACH, role: 'coach' },
   })
   const kim = await signIn(COACH.email, COACH.password)
   const max = await signIn(OTHER_COACH.email, OTHER_COACH.password)

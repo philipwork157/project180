@@ -15,8 +15,8 @@ import {
   type InvitationForMe,
   inviteInput,
   inviteTokenInput,
-  isClient,
-  isOwner,
+  isBusinessAdmin,
+  isMember,
   isStaff,
   type Me,
 } from '@project180/shared'
@@ -50,12 +50,12 @@ export const onTheirOwn = (u: {
   role: string
   businessId: number | null
   coachId: number | null
-}) => isClient(u.role as Me['role']) && u.businessId === null && u.coachId === null
+}) => isMember(u.role as Me['role']) && u.businessId === null && u.coachId === null
 
 /** The coach an invitation is for: yourself, or (owners) a coach in your business. */
 export async function pickCoach(db: Db, me: Me, coachId: number | null | undefined) {
   if (!coachId || coachId === me.id) return { id: me.id, name: me.name }
-  if (!isOwner(me.role)) forbidden('Only an owner can invite for another coach')
+  if (!isBusinessAdmin(me.role)) forbidden('Only an owner can invite for another coach')
   const [found] = await db
     .select({ id: users.id, name: users.name, role: users.role, businessId: users.businessId })
     .from(users)
@@ -68,7 +68,7 @@ export async function pickCoach(db: Db, me: Me, coachId: number | null | undefin
 /** The invitations staff may see: owners their whole business's, coaches only their own. */
 function myInvitations(me: Me) {
   const business = eq(invitations.businessId, me.businessId ?? -1)
-  return isOwner(me.role) ? business : and(business, eq(invitations.coachId, me.id))
+  return isBusinessAdmin(me.role) ? business : and(business, eq(invitations.coachId, me.id))
 }
 
 async function listInvitations(db: Db, me: Me): Promise<Invitation[]> {

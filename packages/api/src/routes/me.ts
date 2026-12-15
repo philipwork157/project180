@@ -20,9 +20,9 @@ import {
   deleteMyAccountInput,
   feedbackReadInput,
   heartbeatInput,
-  isClient,
+  isMember,
+  isOnOwn,
   isoDate,
-  type Me,
   type MyPlan,
   messageInput,
   messageReadInput,
@@ -59,6 +59,7 @@ import { setPassword, toMe } from '../users'
 import { meCheckInRoutes } from './check-ins'
 import { assignProgram, enrollmentQuery } from './enrollments'
 import { loadTargets, meFoodRoutes, saveTargets } from './food'
+import { meHabitRoutes } from './habits'
 import { meInvitationRoutes } from './invitations'
 import { loadProgramDays } from './programs'
 import { meWaterRoutes } from './water'
@@ -262,7 +263,6 @@ export async function buildPlans(
 const coachUser = alias(users, 'coach')
 
 /** A client without a coach, using the app on their own: they set their own targets and plan. */
-const onTheirOwn = (user: Me) => isClient(user.role) && user.coachId === null
 
 export const meRoutes = new Hono<AppEnv>()
   .use(requireUser)
@@ -304,7 +304,7 @@ export const meRoutes = new Hono<AppEnv>()
    */
   .post('/delete', async (c) => {
     const { db, user, auth } = c.var
-    if (!isClient(user.role))
+    if (!isMember(user.role))
       throw new HTTPException(403, {
         message: 'Coaches and owners can’t delete themselves here. Ask an owner.',
       })
@@ -391,7 +391,7 @@ export const meRoutes = new Hono<AppEnv>()
     await saveProfile(
       c.var.db,
       user.id,
-      onTheirOwn(user)
+      isOnOwn(user)
         ? input
         : {
             ...input,
@@ -412,7 +412,7 @@ export const meRoutes = new Hono<AppEnv>()
   /** On your own (no coach): set your own daily targets, with the calculator's settings. */
   .put('/nutrition-targets', async (c) => {
     const { db, user } = c.var
-    if (!onTheirOwn(user))
+    if (!isOnOwn(user))
       throw new HTTPException(403, { message: 'Your coach sets your daily targets.' })
     const input = await parseBody(c.req.raw, nutritionTargetsInput)
     await saveTargets(db, user, input, user.id)
@@ -421,12 +421,12 @@ export const meRoutes = new Hono<AppEnv>()
   /** On your own: the ready-made programs you can start (none with a coach: they give you one). */
   .get('/starter-programs', async (c) => {
     const { db, user } = c.var
-    return c.json({ programs: onTheirOwn(user) ? await listStarterPrograms(db) : [] })
+    return c.json({ programs: isOnOwn(user) ? await listStarterPrograms(db) : [] })
   })
   /** On your own: start a ready-made program (your own copy, like a coach assigning it). */
   .post('/starter-programs/:id/start', async (c) => {
     const { db, user } = c.var
-    if (!onTheirOwn(user)) notFound('Program not found')
+    if (!isOnOwn(user)) notFound('Program not found')
     const program = await findStarterProgram(db, parseId(c.req.param('id')))
     if (!program) notFound('Program not found')
     const { startDate } = await parseBody(c.req.raw, startStarterProgramInput)
@@ -471,7 +471,7 @@ export const meRoutes = new Hono<AppEnv>()
   /** Your chat with your coach (clients only): the newest messages, or the ones before ?before. */
   .get('/chat', async (c) => {
     const { db, user } = c.var
-    if (!isClient(user.role)) notFound()
+    if (!isMember(user.role)) notFound()
     const n = Number(c.req.query('before'))
     const [thread, [coach]] = await Promise.all([
       loadThread(db, user.id, user.id, Number.isInteger(n) && n > 0 ? n : undefined),
@@ -487,16 +487,16 @@ export const meRoutes = new Hono<AppEnv>()
   .get('/chat/unread', async (c) => {
     const { db, user } = c.var
     const none: ChatUnread = { unread: 0, latest: null }
-    return c.json(isClient(user.role) ? await chatNewsForClient(db, user.id) : none)
+    return c.json(isMember(user.role) ? await chatNewsForClient(db, user.id) : none)
   })
   .post('/chat', async (c) => {
-    if (!isClient(c.var.user.role)) notFound()
+    if (!isMember(c.var.user.role)) notFound()
     const input = await parseBody(c.req.raw, messageInput)
     return c.json({ message: await postMessage(c, c.var.user.id, input) }, 201)
   })
   .post('/chat/read', async (c) => {
     const { db, user } = c.var
-    if (!isClient(user.role)) notFound()
+    if (!isMember(user.role)) notFound()
     const { upTo } = await parseBody(c.req.raw, messageReadInput)
     return c.json({ readUpTo: await markRead(db, user.id, user.id, upTo) })
   })
@@ -580,5 +580,7 @@ export const meRoutes = new Hono<AppEnv>()
   .route('/food', meFoodRoutes)
   /** Your water: what you drank today and your daily goal (routes/water.ts). */
   .route('/water', meWaterRoutes)
+  /** Your daily habits: the checklist, ticking off, and your step goal (routes/habits.ts). */
+  .route('/habits', meHabitRoutes)
   .route('/invitations', meInvitationRoutes)
   .route('/check-in', meCheckInRoutes)

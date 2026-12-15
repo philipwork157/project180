@@ -13,7 +13,7 @@ import {
   DEFAULT_CLAUDE_MODEL,
   DEFAULT_FOOD_PHOTOS_PER_DAY,
   type FoodPhotoSettings,
-  isOwner,
+  isBusinessAdmin,
   MAX_CLAUDE_LIMIT,
   type Role,
 } from '@project180/shared'
@@ -165,7 +165,7 @@ export async function photoLimitFor(
     foodPhotoSettings(db, env, person.businessId),
     claudeFeature(db, env, 'food_photo'),
   ])
-  if (isOwner(person.role)) return photo.limitPerDay
+  if (isBusinessAdmin(person.role)) return photo.limitPerDay
   return Math.min(row?.perDay ?? settings.perDay, photo.limitPerDay)
 }
 

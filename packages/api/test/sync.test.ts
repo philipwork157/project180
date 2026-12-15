@@ -149,7 +149,7 @@ describe('updating many clients’ copies', () => {
     await call('/admin/users', {
       method: 'POST',
       cookie: owner,
-      body: { ...COACH, role: 'admin' },
+      body: { ...COACH, role: 'coach' },
     })
     const kim = await signIn(COACH.email, COACH.password)
     // Kim's own program, on her clients Sam and Lee.

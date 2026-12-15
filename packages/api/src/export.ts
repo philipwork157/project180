@@ -9,6 +9,8 @@ import {
   exercises,
   foodEntries,
   foodFavourites,
+  habits,
+  habitTicks,
   messages,
   nutritionTargets,
   savedMeals,
@@ -41,6 +43,8 @@ export async function exportMyData(db: Db, me: Me) {
     chat,
     favourites,
     checkInRows,
+    habitRows,
+    tickRows,
   ] = await Promise.all([
     db
       .select({
@@ -48,6 +52,7 @@ export async function exportMyData(db: Db, me: Me) {
         email: users.email,
         createdAt: users.createdAt,
         waterGoalMl: users.waterGoalMl,
+        stepGoal: users.stepGoal,
         termsAcceptedAt: users.termsAcceptedAt,
       })
       .from(users)
@@ -189,6 +194,24 @@ export async function exportMyData(db: Db, me: Me) {
       .leftJoin(checkInAnswers, eq(checkInAnswers.checkInId, checkIns.id))
       .where(eq(checkIns.clientId, me.id))
       .orderBy(asc(checkIns.dueDate)),
+    db
+      .select({
+        id: habits.id,
+        kind: habits.kind,
+        label: habits.label,
+        activityKind: habits.activityKind,
+        minutes: habits.minutes,
+        days: habits.days,
+      })
+      .from(habits)
+      .where(eq(habits.userId, me.id))
+      .orderBy(asc(habits.id)),
+    db
+      .select({ habitId: habitTicks.habitId, date: habitTicks.date })
+      .from(habitTicks)
+      .innerJoin(habits, eq(habits.id, habitTicks.habitId))
+      .where(eq(habits.userId, me.id))
+      .orderBy(asc(habitTicks.date)),
   ])
 
   const setsBySession = new Map<number, Array<Omit<(typeof sets)[number], 'sessionId'>>>()
@@ -226,6 +249,10 @@ export async function exportMyData(db: Db, me: Me) {
     savedMeals: meals,
     favouriteFoods: favourites,
     coachCheckIns: checkInRows,
+    dailyHabits: habitRows.map(({ id, ...h }) => ({
+      ...h,
+      daysDone: tickRows.filter((t) => t.habitId === id).map((t) => t.date),
+    })),
     chat: chat.map((m) => ({
       from: m.senderId === me.id ? 'you' : 'coach',
       body: m.body,

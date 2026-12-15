@@ -9,7 +9,7 @@ import {
   addDays,
   type FoodEntry,
   gramsLabel,
-  isClient,
+  isOnOwn,
   kcalLabel,
   MEAL_LABELS,
   MEALS,
@@ -39,6 +39,7 @@ import { AddFoodSheet } from '../../components/add-food-sheet'
 import { EditFoodSheet } from '../../components/edit-food-sheet'
 import { ExerciseCard } from '../../components/exercise-card'
 import { FuelTotals, FuelWeek } from '../../components/fuel-totals'
+import { HabitsCard } from '../../components/habits-card'
 import { MyTargetsSheet } from '../../components/my-targets'
 import { RecipesEntryCard } from '../../components/recipe-card'
 import { ScreenHeader } from '../../components/screen-header'
@@ -67,7 +68,7 @@ const longDay = (date: string) =>
 function FuelPage() {
   const { me } = Route.useRouteContext()
   // A client without a coach sets their own daily targets.
-  const onOwn = isClient(me.role) && me.coachId === null
+  const onOwn = isOnOwn(me)
   const [targeting, setTargeting] = useState(false)
   const today = todayIn(me.timezone)
   const [date, setDate] = useState(today)
@@ -146,7 +147,7 @@ function FuelPage() {
       ) : !day.data ? (
         <div className="h-64 animate-pulse rounded-xl bg-surface" />
       ) : (
-        // What you tap all day sits near the top. Phone: totals, Add food, water and exercise,
+        // What you tap all day sits near the top. Phone: totals, Add food, habits, water and exercise,
         // the meals, recipes, then the week. Laptop: totals, Add food and recipes on the left;
         // water and exercise side by side above the meals on the right, so both columns end
         // level and nothing you use daily hides under the fold. The week runs full width below.
@@ -188,6 +189,8 @@ function FuelPage() {
             </div>
           </div>
           <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+            {/* The day's checklist first: one tap per habit instead of typing numbers. */}
+            <HabitsCard date={date} isToday={date === today} />
             {water.data ? (
               <WaterCard water={water.data} isToday={date === today} />
             ) : (

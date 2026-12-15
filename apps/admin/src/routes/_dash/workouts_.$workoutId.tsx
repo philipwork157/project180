@@ -7,7 +7,7 @@ import {
   type GroupKind,
   HR_ZONES,
   hrZone,
-  isOwner,
+  isBusinessAdmin,
   MUSCLE_GROUP_LABELS,
   MUSCLE_GROUPS,
   type MuscleGroup,
@@ -331,7 +331,7 @@ function WorkoutEditorPage() {
       canEdit={
         !workout.data ||
         workout.data.createdBy === me.id ||
-        isOwner(me.role) ||
+        isBusinessAdmin(me.role) ||
         workout.data.clientId !== null
       }
       clientName={

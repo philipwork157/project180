@@ -37,7 +37,9 @@ export function WeekStrip({
             >
               {dayName(d.date)}
             </span>
-            <span className="metric text-[18px] leading-6">{Number(d.date.slice(8))}</span>
+            <span data-date={d.date} className="metric text-[18px] leading-6">
+              {Number(d.date.slice(8))}
+            </span>
             <DayMark day={d} />
           </button>
         </li>

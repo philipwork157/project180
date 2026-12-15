@@ -273,7 +273,9 @@ function DayCell({
         className={cn(base, 'border border-border border-dashed text-ink-muted', todayRing)}
       >
         <span className="font-extrabold text-[10px] uppercase tracking-wide">{weekday}</span>
-        <span className="tabular font-bold font-display text-[16px]">{dayNumber}</span>
+        <span data-date={d.date} className="tabular font-bold font-display text-[16px]">
+          {dayNumber}
+        </span>
         <Moon className="size-4 opacity-70" aria-hidden />
         <span className="hidden font-bold text-[10px] md:block">Rest</span>
         {d.isToday && <TodayTag />}
@@ -304,7 +306,9 @@ function DayCell({
       >
         {weekday}
       </span>
-      <span className="tabular font-bold font-display text-[16px]">{dayNumber}</span>
+      <span data-date={d.date} className="tabular font-bold font-display text-[16px]">
+        {dayNumber}
+      </span>
       {done ? (
         <span className="grid size-5 place-items-center rounded-full bg-on-lime text-lime">
           <Check className="size-3.5" strokeWidth={3.5} aria-hidden />

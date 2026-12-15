@@ -339,6 +339,10 @@ export function ChatView({
           icon={<ArrowUp aria-hidden />}
           size="lg"
           disabled={!text.trim()}
+          // Keeps the focus (and the phone's keyboard) in the box: otherwise the box loses focus
+          // as the finger goes down, the phone app's tab bar slides back in and pushes this
+          // button up, and the tap lands beside it, so nothing is sent.
+          onMouseDown={(e) => e.preventDefault()}
           className="rounded-pill bg-brand text-on-brand hover:bg-brand hover:text-on-brand disabled:opacity-40"
         />
       </form>

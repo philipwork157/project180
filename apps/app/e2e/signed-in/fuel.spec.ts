@@ -24,3 +24,17 @@ test('adding food by hand shows it under its meal and in the day’s totals', as
   await page.reload()
   await expect(lunch.getByText('Chicken wrap')).toBeVisible()
 })
+
+test('water: a glass and a bottle add up, Undo takes the last one back', async ({ page }) => {
+  await page.goto('/fuel')
+  const water = page.getByRole('region', { name: 'Water' })
+  await water.getByRole('button', { name: '+250 ml' }).click()
+  await water.getByRole('button', { name: '+500 ml' }).click()
+  await expect(water.getByText(/^750 ml/)).toBeVisible()
+
+  await water.getByRole('button', { name: 'Undo the last 500 ml' }).click()
+  await expect(water.getByText(/^250 ml/)).toBeVisible()
+  // Saved, not just shown.
+  await page.reload()
+  await expect(water.getByText(/^250 ml/)).toBeVisible()
+})

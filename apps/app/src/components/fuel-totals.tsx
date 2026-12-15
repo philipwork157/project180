@@ -63,6 +63,7 @@ export function FuelWeek({
                 {DAY_NAMES[i]}
               </span>
               <span
+                data-date={date}
                 className={cn(
                   'metric text-[18px] leading-6',
                   date === today && !isSelected && 'text-brand-text',

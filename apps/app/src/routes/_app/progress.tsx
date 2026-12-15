@@ -216,7 +216,9 @@ function WeeklyVolume({ weeks }: { weeks: MyStats['weeks'] }) {
                   current ? 'text-ink' : 'text-ink-muted',
                 )}
               >
-                <span className="tabular">{Number(w.weekStart.slice(8))}</span>
+                <span data-date={w.weekStart} className="tabular">
+                  {Number(w.weekStart.slice(8))}
+                </span>
                 <span>
                   {i === 0 || monthOf(w.weekStart) !== monthOf(weeks[i - 1]?.weekStart ?? '')
                     ? monthOf(w.weekStart)

@@ -107,7 +107,7 @@
 <header class="hero">
   <div class="kicker">Project 180 · TRAIN. FUEL. FEEL. LIVE.</div>
   <h1>How Project 180 works</h1>
-  <p>The stack, how the code is laid out, who can see what, every script, the environment and how to ship. Updated with every change. Last updated <b>4 December 2026</b>.</p>
+  <p>The stack, how the code is laid out, who can see what, every script, the environment and how to ship. Updated with every change. Last updated <b>15 December 2026</b>.</p>
 </header>
 
 <div class="layout">
@@ -276,7 +276,10 @@
           <tr><td><code>bun run format</code></td><td>Biome fixes formatting and import order.</td></tr>
           <tr><td><code>bun run check</code></td><td>Biome, then type checks and every test. Run before deploying.</td></tr>
           <tr><td><code>bun run lint</code> · <code>typecheck</code> · <code>test</code></td><td>Each step of <code>check</code> on its own.</td></tr>
-          <tr><td><code>bun run e2e</code></td><td>Playwright end-to-end tests for both apps.</td></tr>
+          <tr><td><code>bun run e2e</code></td><td>Playwright end-to-end tests for both apps (what people do: sign in, train, log food, coach). Starts the dev servers itself, or uses yours if they're running.</td></tr>
+          <tr><td><code>bun run e2e:visual</code></td><td>Screenshot comparison: every screen of both apps on a phone (375 px) and a laptop (1440 px), light and dark, against the saved screenshots. Shows what changed in the report.</td></tr>
+          <tr><td><code>bun run e2e:visual:update</code></td><td>Saves new screenshots after a design change you meant (then commit them).</td></tr>
+          <tr><td><code>bun run e2e:report</code></td><td>Opens the last Playwright report (each failed screenshot as expected / actual / diff).</td></tr>
           <tr><td><code>bun run build</code></td><td>Builds both apps for the live site.</td></tr>
         </tbody>
       </table></div>
@@ -432,7 +435,8 @@ bun run admin:create:live  # your platform admin (name+platform@…), then your 
       <ul>
         <li><b>Unit tests</b>: <code>packages/shared/src/*.test.ts</code> (dates, calories, Claude prices…).</li>
         <li><b>API tests</b>: <code>packages/api/test/*.test.ts</code> run the real Worker with a real database. Privacy tests for every resource, including <code>businesses.test.ts</code> (two businesses never see each other), <code>platform.test.ts</code> and <code>account.test.ts</code>.</li>
-        <li><b>End to end</b>: <code>apps/*/e2e</code> with Playwright (<code>bun run e2e</code>).</li>
+        <li><b>End to end</b>: <code>apps/*/e2e</code> with Playwright (<code>bun run e2e</code>), against the real dev servers and the local database. The setup makes an e2e coach (<code>e2e-coach@project180.test</code>, an admin), an e2e platform admin and clients at <code>@project180.test</code>, and the teardown removes them (<code>packages/api/scripts/e2e-staff.ts</code>). Phone app: sign-in and first password, the bell, weigh-in, a whole workout, food, water, chat with the coach, every tab fitting the screen, and sign-up / email link / forgot password / delete my account (these skip themselves while real Turnstile keys are set locally; Cloudflare's test keys <code>1x00000000000000000000AA</code> / <code>1x0000000000000000000000000000000AA</code> let them run). Dashboard: build a workout and a program, add a client who opens their link in the phone app, review a workout, block and unblock, every page fitting a phone and a laptop, and the Platform pages (only for the platform admin).</li>
+        <li><b>Screenshots</b>: <code>apps/*/e2e/visual</code> (<code>bun run e2e:visual</code>). 17 phone-app screens and 20 dashboard pages, each in four looks (phone/laptop × light/dark), compared with the saved pictures in <code>e2e/visual/__screenshots__</code> (made on a Mac; compare on a Mac). Dates, day numbers (<code>data-date</code>) and outside widgets are covered in magenta so only real design changes show, and the clock is fixed at 09:00 today. The saved pictures are also the quickest way to look over every screen at once.</li>
         <li><b>Before every commit</b>: Lefthook runs Biome and the type checks.</li>
       </ul>
     </section>
@@ -440,6 +444,7 @@ bun run admin:create:live  # your platform admin (name+platform@…), then your 
     <section class="card" id="changes">
       <h2>Latest changes</h2>
       <ul class="log">
+        <li><span class="pill">15 Dec</span> Testing: screenshot comparison for both apps (<code>bun run e2e:visual</code>, <code>e2e:visual:update</code>, <code>e2e:report</code>), new end-to-end tests (chat, water, block and unblock, Platform pages, sign-up and reset, the client opening their invite link), and the e2e tests brought up to date with the invite flow. Fixes chat on Android phones: tapping Send while typing did nothing (the tab bar slid back in and moved the button away from the finger). No migration, no new secrets.</li>
         <li><span class="pill">4 Dec</span> Clearer roles: <code>platform_admin</code> (the developer), <code>business_admin</code> (runs a gym or a coach's own business; was owner), <code>coach</code> (was admin) and <code>member</code>. A member with a coach shows as a <b>client</b>, without one as a <b>user</b> (<code>accountKind</code>, from the coach link). Every role check goes through the helpers in <code>packages/shared/src/enums.ts</code>; no role strings elsewhere. <code>bun run admin:create</code> now asks Admin / coach / platform admin [A/c/p]. Migration <code>0049_roles_renamed</code>; sign-ins from before it keep working.</li>
         <li><span class="pill">4 Dec</span> Daily habits checklist redesigned: a clear round tick box on every row, a spring fill with a drawn tick, a ring and a lime sweep when ticked, and tap again to untick (water, steps, activities, anything). Fixes ticking a water goal over 2 L ("Couldn’t save that"): the top-up is now saved as drinks of at most 2 L. Migration <code>0048_habit_fill</code>.</li>
         <li><span class="pill">4 Dec</span> Daily habits. Coaches set a water goal, a step goal and habits like "Cycle 45 min" (on chosen days) or "8 hours sleep" on the client's Overview, and see the last 7 days for each. Clients tick them off on Today and Fuel in one tap: water fills up to the goal, steps go to the goal and an activity is logged with its calories, with "Did more?" and Undo. People on their own set up their own list (Profile or the card's Edit). Migration <code>0047_daily_habits</code>; no new secrets or scheduled jobs.</li>

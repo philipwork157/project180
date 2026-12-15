@@ -1,18 +1,22 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { type APIRequestContext, expect, type Page, request } from '@playwright/test'
+import { type APIRequestContext, expect, type Locator, type Page, request } from '@playwright/test'
 import { E2E_COACH } from '@project180/api/e2e'
+import { todayIn } from '@project180/shared'
 
 export const BASE_URL = 'http://localhost:5173'
 
 const auth = path.join(import.meta.dirname, '.auth')
 /** The signed-in client (cookies and the phone's local storage), saved by global.setup.ts. */
 export const CLIENT_STATE = path.join(auth, 'client.json')
+/** A second client, untouched by the other tests, for the screenshots (visual/). */
+export const VISUAL_STATE = path.join(auth, 'visual.json')
 /** What the setup made this run, for the tests and for global.teardown.ts. */
 export const RUN_FILE = path.join(auth, 'run.json')
 
 export interface Run {
   client: { id: number; name: string; email: string; password: string }
+  visual: { id: number; name: string; email: string; password: string }
   workout: { id: number; name: string; exercises: string[] }
   programId: number
 }
@@ -50,4 +54,76 @@ export async function expectNoSidewaysScroll(page: Page) {
       { message: 'the page scrolls sideways' },
     )
     .toBeLessThanOrEqual(0)
+}
+
+/**
+ * Fixes the phone's clock at 09:00 today (Johannesburg), so greetings ("Good morning") and
+ * timers look the same whenever the screenshots run. Today stays today, so the server agrees.
+ */
+export async function freezeClock(page: Page) {
+  await page.clock.setFixedTime(new Date(`${todayIn('Africa/Johannesburg')}T09:00:00+02:00`))
+}
+
+/**
+ * Compares the page (or one part of it) with its saved screenshot in e2e/visual/__screenshots__.
+ * Waits for fonts and the network, freezes animations and the caret, and covers anything that
+ * changes by itself (dates, "x minutes ago") so only real design changes show up.
+ * A whole page is shot by making the window as tall as the page, so the tab bar and other fixed
+ * bars sit at the bottom where a person sees them, not across the middle.
+ * Save new screenshots with `bun run e2e:visual:update` after a change you meant.
+ */
+export async function expectLooksRight(
+  page: Page,
+  name: string,
+  options: { mask?: Locator[]; fullPage?: boolean; target?: Locator } = {},
+) {
+  // Settle loading data, but don't wait forever on a screen that keeps a request open.
+  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {})
+  await page.evaluate('document.fonts.ready')
+  const shot = {
+    animations: 'disabled' as const,
+    caret: 'hide' as const,
+    // Only what's inside the part being shot: a mask is painted on top of everything, so a
+    // date behind an open sheet would otherwise show through it.
+    mask: [...volatile(options.target ?? page), ...(options.mask ?? [])],
+    maskColor: '#ff00ff',
+  }
+  if (options.target) {
+    await expect(options.target).toHaveScreenshot(`${name}.png`, shot)
+    return
+  }
+  const size = page.viewportSize()
+  const height = await page.evaluate<number>('document.documentElement.scrollHeight')
+  const grow = (options.fullPage ?? true) && size && height > size.height
+  if (grow) await page.setViewportSize({ width: size.width, height })
+  try {
+    await expect(page).toHaveScreenshot(`${name}.png`, shot)
+  } finally {
+    if (grow) await page.setViewportSize(size)
+  }
+}
+
+/** Things that change with the date: day numbers (marked data-date), day and month names. */
+function volatile(page: Page | Locator): Locator[] {
+  const day = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\b/
+  const month = /\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b/
+  return [
+    page.locator('time, [data-date]'),
+    page.getByText(day),
+    page.getByText(month),
+    page.getByText(/\b(ago|just now)\b/),
+  ]
+}
+
+/**
+ * Whether the local API asks for Cloudflare's "are you a person" check (real Turnstile keys in
+ * apps/app/.dev.vars and .env.development). Sign-up and "forgot password" can't be automated
+ * then, and their screens show the check.
+ */
+export async function turnstileOn(api: APIRequestContext): Promise<boolean> {
+  const res = await api.post('/api/account/forgot', {
+    headers: { origin: BASE_URL },
+    data: { email: 'e2e-nobody@project180.test' },
+  })
+  return !res.ok()
 }

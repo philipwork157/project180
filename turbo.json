@@ -20,6 +20,14 @@
       "cache": false,
       "passThroughEnv": ["CI", "PLAYWRIGHT_*"]
     },
+    "e2e:visual": {
+      "cache": false,
+      "passThroughEnv": ["CI", "PLAYWRIGHT_*"]
+    },
+    "e2e:visual:update": {
+      "cache": false,
+      "passThroughEnv": ["CI", "PLAYWRIGHT_*"]
+    },
     "deploy": {
       "dependsOn": ["build"],
       "cache": false

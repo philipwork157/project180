@@ -18,3 +18,6 @@ packages/db/seed/starter-programs.sql
 
 # Photo source, cloned locally to pick exercise photos (see CLAUDE.md > Exercise photos).
 .free-exercise-db/
+
+# Screenshots and files Claude saves while working
+Claude outputs/

@@ -43,8 +43,8 @@ function wideColumns(count: number) {
  * The day's checklist: water, steps and the habits due, each ticked off in one tap instead of
  * typing numbers, and unticked with another. Water tops up to the goal, steps go to the goal and
  * an activity is logged with its calories, so Fuel and the coach see real numbers; unticking takes
- * back only what the tick added. "Did more?" changes what was logged. People on their own set up
- * their list here; with a coach, the coach does (and an empty list shows nothing).
+ * back only what the tick added. "Did more?" changes what was logged. Anyone can add their own
+ * here; what their coach set shows locked in the editor.
  */
 export function HabitsCard({
   date,
@@ -61,7 +61,6 @@ export function HabitsCard({
   const day = query.data
   if (!day) return null
   const items = habitChecklist(day)
-  if (items.length === 0 && !day.canEdit) return null
 
   return (
     <section
@@ -93,10 +92,10 @@ export function HabitsCard({
           items={items}
           isToday={isToday}
           wide={wide}
-          onEdit={day.canEdit ? () => setEditing(true) : undefined}
+          onEdit={() => setEditing(true)}
         />
       )}
-      {day.canEdit && <MyHabitsSheet open={editing} day={day} onClose={() => setEditing(false)} />}
+      <MyHabitsSheet open={editing} day={day} onClose={() => setEditing(false)} />
     </section>
   )
 }
@@ -123,6 +122,17 @@ function Checklist({
   const done = items.filter(isDone).length
   const total = items.length
   const all = done === total
+  const reduce = useReducedMotion() ?? false
+  // Everything done: a burst of confetti from the badge and a buzz (not on first load).
+  const [cheers, setCheers] = useState(0)
+  const wasAll = useRef(all)
+  useEffect(() => {
+    if (all && !wasAll.current && total > 0) {
+      setCheers((n) => n + 1)
+      buzz([12, 60, 24])
+    }
+    wasAll.current = all
+  }, [all, total])
 
   function tap(item: ChecklistItem) {
     const now = isDone(item)
@@ -138,6 +148,7 @@ function Checklist({
     }
     setNote(null)
     const on = !now
+    if (on) buzz(10)
     setPending((p) => ({ ...p, [item.key]: on }))
     const vars: ToggleVars = {
       key: item.key,
@@ -166,6 +177,7 @@ function Checklist({
             all ? 'bg-lime text-on-lime' : 'bg-brand-soft text-brand-text',
           )}
         >
+          {!reduce && cheers > 0 && <Confetti key={cheers} />}
           <AnimatePresence initial={false} mode="popLayout">
             <motion.span
               key={all ? 'all' : 'some'}
@@ -366,6 +378,70 @@ function ChecklistRow({
         </Button>
       )}
     </li>
+  )
+}
+
+/** A short tap on phones that can (Android); iPhones don't let web apps vibrate. */
+function buzz(pattern: number | number[]) {
+  try {
+    navigator.vibrate?.(pattern)
+  } catch {
+    // Some browsers refuse it without a recent tap: no buzz then.
+  }
+}
+
+const CONFETTI_COLOURS = ['bg-lime', 'bg-steel', 'bg-clay', 'bg-sand', 'bg-brand']
+
+/**
+ * All done for the day: a ring pulses out from the badge and a handful of confetti flies out and
+ * falls. Pure decoration (the "All done" line says it for screen readers).
+ */
+function Confetti() {
+  const pieces = Array.from({ length: 18 }, (_, i) => {
+    const angle = (i / 18) * Math.PI * 2 + (i % 3) * 0.2
+    const reach = 46 + (i % 4) * 14
+    return {
+      x: Math.cos(angle) * reach,
+      y: Math.sin(angle) * reach * 0.8,
+      spin: (i % 2 ? 1 : -1) * (180 + i * 20),
+      colour: CONFETTI_COLOURS[i % CONFETTI_COLOURS.length],
+      round: i % 3 === 0,
+    }
+  })
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-0 z-10">
+      <motion.span
+        className="absolute inset-0 rounded-full bg-lime"
+        initial={{ scale: 1, opacity: 0.5 }}
+        animate={{ scale: 3.2, opacity: 0 }}
+        transition={{ duration: 0.8, ease: 'easeOut' }}
+      />
+      {pieces.map((p, i) => (
+        <motion.span
+          // biome-ignore lint/suspicious/noArrayIndexKey: a fixed set of pieces, never reordered
+          key={i}
+          className={cn(
+            'absolute top-1/2 left-1/2 -mt-1 -ml-1',
+            p.round ? 'size-2 rounded-full' : 'h-2.5 w-1.5 rounded-[2px]',
+            p.colour,
+          )}
+          initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
+          animate={{
+            x: [0, p.x, p.x * 1.1],
+            y: [0, p.y, p.y + 40],
+            scale: [0.4, 1, 0.9],
+            opacity: [1, 1, 0],
+            rotate: p.spin,
+          }}
+          transition={{
+            duration: 1.1,
+            times: [0, 0.45, 1],
+            ease: 'easeOut',
+            delay: (i % 5) * 0.02,
+          }}
+        />
+      ))}
+    </span>
   )
 }
 

@@ -1,6 +1,7 @@
 import {
   foodDayQuery,
   foodRemindersQuery,
+  habitDayQuery,
   meQuery,
   myChatUnreadQuery,
   myCheckInQuery,
@@ -14,6 +15,7 @@ import {
   checkInNotification,
   feedbackNotifications,
   foodReminderNotification,
+  goalReminderNotification,
   isMember,
 } from '@project180/shared'
 import { IconButton } from '@project180/ui'
@@ -57,22 +59,27 @@ export function useAppNotifications(): AppNotification[] {
   const reminders = useQuery(foodRemindersQuery).data ?? false
   const food = useQuery({ ...foodDayQuery(today ?? ''), enabled: reminders && !!today }).data
   const checkIn = useQuery({ ...myCheckInQuery, enabled: !!me && isMember(me.role) }).data
+  const habits = useQuery({ ...habitDayQuery(today ?? ''), enabled: !!today }).data
   // Unread messages first, then your coach's new likes and comments.
   const message = chatNotification(chat)
   const fromCoach = [...(message ? [message] : []), ...feedbackNotifications(feedback ?? [])]
+  const hour = Number(
+    new Intl.DateTimeFormat('en-ZA', {
+      hour: 'numeric',
+      hourCycle: 'h23',
+      timeZone: me?.timezone ?? 'Africa/Johannesburg',
+    }).format(new Date()),
+  )
+  // The goals reminder (also pushed): from 17:00 while today's checklist isn't all done.
+  const goals = today && habits ? goalReminderNotification({ day: habits, today, hour }) : null
+  if (goals) fromCoach.push(goals)
   // The evening food reminder (also pushed): from 19:00 with fewer than two meals logged.
   const reminder =
     today && food
       ? foodReminderNotification({
           on: reminders,
           today,
-          hour: Number(
-            new Intl.DateTimeFormat('en-ZA', {
-              hour: 'numeric',
-              hourCycle: 'h23',
-              timeZone: me?.timezone ?? 'Africa/Johannesburg',
-            }).format(new Date()),
-          ),
+          hour,
           mealsToday: new Set(food.entries.map((e) => e.meal)).size,
         })
       : null

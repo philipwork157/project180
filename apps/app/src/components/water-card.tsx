@@ -45,18 +45,21 @@ export function WaterCard({ water, isToday }: { water: WaterDay; isToday: boolea
           <p className="text-[13px] text-ink-muted">
             {water.goalMl === null
               ? 'No daily goal yet'
-              : `Goal ${formatWater(water.goalMl)} a day`}
+              : `Goal ${formatWater(water.goalMl)} a day${water.goalLocked ? ' · set by your coach' : ''}`}
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-11 shrink-0 px-3"
-          icon={water.goalMl === null ? undefined : <Pencil className="size-4" aria-hidden />}
-          onClick={() => setEditingGoal(true)}
-        >
-          {water.goalMl === null ? 'Set a goal' : 'Change'}
-        </Button>
+        {/* A goal their coach set is the coach's to change. */}
+        {!water.goalLocked && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-11 shrink-0 px-3"
+            icon={water.goalMl === null ? undefined : <Pencil className="size-4" aria-hidden />}
+            onClick={() => setEditingGoal(true)}
+          >
+            {water.goalMl === null ? 'Set a goal' : 'Change'}
+          </Button>
+        )}
       </header>
 
       <div className="flex flex-col gap-2">
@@ -306,7 +309,7 @@ export function WaterGoalForm({ goalMl, onDone }: { goalMl: number | null; onDon
       <div>
         <h2 className="font-display font-extrabold text-[24px] leading-7">Daily water goal</h2>
         <p className="mt-1 text-[14px] text-ink-muted">
-          How much to drink a day. Your coach can change it too.
+          How much to drink a day. Tick it off on your checklist or add drinks as you go.
         </p>
       </div>
       <ChoiceChips

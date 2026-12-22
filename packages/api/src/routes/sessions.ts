@@ -41,6 +41,7 @@ import {
   isNull,
   max,
   ne,
+  or,
   sql,
 } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
@@ -50,7 +51,7 @@ import { insertMany, runAll } from '../batch'
 import type { AppEnv } from '../env'
 import { conflict, notFound, parseBody, parseId } from '../errors'
 import { loadFeedback } from '../feedback'
-import { inMyBusiness, iso, visibleTo } from '../library'
+import { exerciseScope, iso, notHidden, visibleTo } from '../library'
 import { requireUser } from '../middleware'
 import {
   assertCanQuickWorkout,
@@ -72,7 +73,8 @@ type SessionRow = typeof workoutSessions.$inferSelect
 /** Your own sessions only. Anyone else's answers 404. */
 /** A finished (or abandoned) workout can't be changed: its sets, time and records are final. */
 function assertInProgress(session: SessionRow) {
-  if (session.status !== 'in_progress') conflict('This workout is already finished')
+  if (session.status !== 'in_progress')
+    conflict('This workout is already finished', 'WORKOUT_FINISHED')
 }
 
 async function findOwn(db: Db, user: Me, id: number): Promise<SessionRow> {
@@ -402,7 +404,13 @@ async function swapOptions(db: Db, user: Me): Promise<SwapOptions> {
         imageKey: exercises.imageKey,
       })
       .from(exercises)
-      .where(and(isNull(exercises.archivedAt), inMyBusiness(exercises.businessId, user)))
+      .where(
+        and(
+          isNull(exercises.archivedAt),
+          exerciseScope(exercises.businessId, user),
+          notHidden(exercises.id, user),
+        ),
+      )
       .orderBy(asc(exercises.name)),
     db
       .select({
@@ -411,7 +419,9 @@ async function swapOptions(db: Db, user: Me): Promise<SwapOptions> {
       })
       .from(exerciseAlternatives)
       .innerJoin(alt, eq(alt.id, exerciseAlternatives.alternativeId))
-      .where(and(isNull(alt.archivedAt), inMyBusiness(alt.businessId, user)))
+      .where(
+        and(isNull(alt.archivedAt), exerciseScope(alt.businessId, user), notHidden(alt.id, user)),
+      )
       .orderBy(asc(exerciseAlternatives.exerciseId), asc(exerciseAlternatives.position)),
     db
       .select({
@@ -470,7 +480,7 @@ async function swapExercise(
         and(
           eq(exercises.id, input.replacementId),
           isNull(exercises.archivedAt),
-          inMyBusiness(exercises.businessId, user),
+          exerciseScope(exercises.businessId, user),
         ),
       ),
     db
@@ -712,12 +722,27 @@ export const sessionRoutes = new Hono<AppEnv>()
       .select({ sessionId: setLogs.sessionId })
       .from(setLogs)
       .where(eq(setLogs.clientUuid, input.clientUuid))
-    if (clash && clash.sessionId !== session.id)
-      throw new HTTPException(409, { message: 'Set id in use' })
+    if (clash && clash.sessionId !== session.id) conflict('Set id in use', 'SET_ID_IN_USE')
+    // Only an exercise in this workout or one this person can use (the shared library and their
+    // business's own), so nobody can read another gym's exercises by logging sets against them.
     const [exercise] = await db
       .select({ id: exercises.id })
       .from(exercises)
-      .where(eq(exercises.id, input.exerciseId))
+      .where(
+        and(
+          eq(exercises.id, input.exerciseId),
+          or(
+            exerciseScope(exercises.businessId, user),
+            inArray(
+              exercises.id,
+              db
+                .select({ id: sessionExercises.exerciseId })
+                .from(sessionExercises)
+                .where(eq(sessionExercises.sessionId, session.id)),
+            ),
+          ),
+        ),
+      )
     if (!exercise) notFound('Exercise not found')
     const values = {
       exerciseId: input.exerciseId,
@@ -833,7 +858,7 @@ export const sessionRoutes = new Hono<AppEnv>()
         .from(workoutSessions)
         .where(eq(workoutSessions.id, session.id))
       if (!(now?.status === 'completed' && input.status === 'completed'))
-        conflict('This workout is already finished')
+        conflict('This workout is already finished', 'WORKOUT_FINISHED')
     }
 
     // New personal records: heavier than any earlier completed session.

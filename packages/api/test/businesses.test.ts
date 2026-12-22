@@ -166,6 +166,25 @@ describe('businesses', () => {
     })
     expect(quick.status).toBe(400)
     expect((quick.data as Json).error).toBe('Unknown exercise in workout')
+    // Nor logged as a set in their own workout (that would show its name and photo).
+    const own = await call<Json>('/sessions/quick', {
+      method: 'POST',
+      cookie: a.cookie,
+      body: {
+        clientUuid: crypto.randomUUID(),
+        name: 'Quick · Own',
+        exercises: [{ exerciseId: a.exerciseId, targetSets: 3 }],
+      },
+    })
+    expect(own.status).toBe(201)
+    const set = (exerciseId: number) =>
+      call(`/sessions/${own.data.session.id}/sets`, {
+        method: 'PUT',
+        cookie: a.cookie,
+        body: { clientUuid: crypto.randomUUID(), exerciseId, setNumber: 1, reps: 5 },
+      })
+    expect((await set(b.exerciseId)).status).toBe(404)
+    expect((await set(a.exerciseId)).status).toBe(200)
   })
 
   it('keeps each business’s recipes to itself, for staff and clients', async () => {

@@ -7,6 +7,7 @@ import {
   type MyPlan,
   type PlanDay,
   todayIn,
+  WORKOUT_KIND_LABELS,
 } from '@project180/shared'
 import { Button, cn, StatCard, TurnArc } from '@project180/ui'
 import { useQuery } from '@tanstack/react-query'
@@ -298,7 +299,10 @@ function TodayCard({
       <h2 className="relative mt-2 max-w-[18ch] font-display font-extrabold text-[34px] leading-[38px] tracking-tight md:text-[42px] md:leading-[46px]">
         {workout.name}
       </h2>
-      <p className="relative mt-3 flex items-center gap-3 font-semibold text-[15px] text-[#f5f3ed]/75">
+      <p className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-[15px] text-[#f5f3ed]/75">
+        {workout.kind && (
+          <span className="font-extrabold text-lime">{WORKOUT_KIND_LABELS[workout.kind]}</span>
+        )}
         <span>
           {workout.exerciseCount} {workout.exerciseCount === 1 ? 'exercise' : 'exercises'}
         </span>

@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Check, Sparkles } from 'lucide-react'
 import { useState } from 'react'
+import { MissingExercises } from './exercise-builder'
 
 const EXAMPLES = [
   'A basic 4 week program',
@@ -44,7 +45,7 @@ export function BuildProgramWithClaude() {
         open={open}
         onClose={() => setOpen(false)}
         title="Build a program with Claude"
-        description="Describe the program. Claude lays it out over the weeks using your workouts (and new ones from your exercise library where needed); you check and change it in the editor."
+        description="Describe the program. Claude lays it out over the weeks using copies of your workouts and new ones from your exercise library; you check and change it in the editor. Nothing you already have changes."
       >
         {open && <BuilderForm onClose={() => setOpen(false)} />}
       </Drawer>
@@ -63,7 +64,8 @@ function BuilderForm({ onClose }: { onClose: () => void }) {
     onSuccess: (r) => {
       queryClient.setQueryData(programQuery(r.program.id).queryKey, r.program)
       void queryClient.invalidateQueries({ queryKey: ['programs'] })
-      if (r.newWorkouts.length > 0) void queryClient.invalidateQueries({ queryKey: ['workouts'] })
+      if (r.newWorkouts.length + r.copiedWorkouts.length > 0)
+        void queryClient.invalidateQueries({ queryKey: ['workouts'] })
       toast({ title: 'Program created', description: r.program.name })
       setResult(r)
     },
@@ -136,8 +138,9 @@ function BuilderForm({ onClose }: { onClose: () => void }) {
       )}
       <p className="text-[13px] text-ink-muted">
         Your description and the names of your workouts and exercises are sent to Claude. Nothing
-        about your clients is. It only creates a new program (and new workouts if it needs them);
-        nothing you already have changes.
+        about your clients is. It only creates a new program with its own workouts (copies of yours
+        where they fit), so nothing you already have changes, and editing this program never changes
+        another one.
       </p>
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Button variant="ghost" onClick={onClose} disabled={build.isPending}>
@@ -193,22 +196,17 @@ function BuildResult({
           onClose={onClose}
         />
       )}
-      {result.reusedWorkouts.length > 0 && (
+      {result.copiedWorkouts.length > 0 && (
         <WorkoutList
-          title="Your workouts it uses (unchanged)"
-          items={result.reusedWorkouts}
+          title="Copies of your workouts, just for this program"
+          items={result.copiedWorkouts.map((w) => ({ ...w, detail: `from ${w.fromName}` }))}
           onClose={onClose}
         />
       )}
-      {result.missing.length > 0 && (
-        <div className="flex flex-col gap-1 rounded-md bg-sand/20 p-4 text-[14px]">
-          <p className="font-bold text-sand-text">Not in your library</p>
-          <p>
-            Claude would also have used: {result.missing.join(', ')}. Nothing was added; add them
-            under Exercises if you want them, then swap them in.
-          </p>
-        </div>
-      )}
+      <MissingExercises
+        missing={result.missing}
+        swapHint="They’re in your library now: open the program’s workouts to swap them in."
+      />
       {result.note && <p className="text-[14px] text-ink-muted">{result.note}</p>}
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Button variant="ghost" onClick={onAgain}>

@@ -69,6 +69,7 @@ export function IntervalTimer({
   rounds,
   workSeconds,
   restSeconds,
+  subtitle,
   onFinish,
   onClose,
 }: {
@@ -77,6 +78,8 @@ export function IntervalTimer({
   rounds: number
   workSeconds: number
   restSeconds: number
+  /** How it runs, under the round count; defaults to "20s work / 10s rest". */
+  subtitle?: string
   /** Called once with the number of rounds finished, so the sets can be logged. */
   onFinish: (roundsDone: number) => void
   onClose: () => void
@@ -181,7 +184,7 @@ export function IntervalTimer({
           <p className="font-extrabold text-[11px] text-lime uppercase tracking-[0.2em]">{title}</p>
           <p className="mt-0.5 font-semibold text-[14px] text-[#f5f3ed]/70">
             {done ? `All ${rounds} rounds done` : `Round ${step?.round ?? 1} of ${rounds}`} ·{' '}
-            {workSeconds}s work / {restSeconds}s rest
+            {subtitle ?? `${workSeconds}s work / ${restSeconds}s rest`}
           </p>
         </div>
         <button
@@ -204,7 +207,15 @@ export function IntervalTimer({
             className="font-display font-extrabold text-[15px] uppercase tracking-[0.3em]"
             style={{ color }}
           >
-            {done ? 'Done' : working ? 'Work' : resting ? 'Rest' : 'Get ready'}
+            {done
+              ? 'Done'
+              : working
+                ? restSeconds === 0
+                  ? 'Go'
+                  : 'Work'
+                : resting
+                  ? 'Rest'
+                  : 'Get ready'}
           </motion.p>
         </AnimatePresence>
 

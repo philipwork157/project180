@@ -660,12 +660,23 @@ describe('logging a workout', () => {
     const done = await read(id)
 
     // Sets can't be added, changed or removed.
-    const add = await call(`/sessions/${id}/sets`, {
+    const add = await call<Json>(`/sessions/${id}/sets`, {
       method: 'PUT',
       cookie: admin,
       body: setBody(crypto.randomUUID(), 100),
     })
     expect(add.status).toBe(409)
+    // The phone tells "finished elsewhere" apart from a set id that belongs to another workout.
+    expect(add.data.code).toBe('WORKOUT_FINISHED')
+    const other = await start()
+    const clash = await call<Json>(`/sessions/${other}/sets`, {
+      method: 'PUT',
+      cookie: admin,
+      body: setBody(uuid, 50),
+    })
+    expect(clash.status).toBe(409)
+    expect(clash.data.code).toBe('SET_ID_IN_USE')
+    await finish(other, { status: 'abandoned' })
     const change = await call(`/sessions/${id}/sets`, {
       method: 'PUT',
       cookie: admin,

@@ -8,18 +8,16 @@ import {
   type FoodPhotoItem,
   MAX_FOODS_PER_ADD,
   PHOTO_CONFIDENCE,
-  readClaudeUsage,
   roundGrams,
   roundKcal,
 } from '@project180/shared'
 import { and, eq, lt, sql } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import { askClaude } from './claude'
 import type { ClaudeMeter } from './claude-calls'
-import { isTestSite } from './email'
 import type { Bindings } from './env'
 
-const API_URL = 'https://api.anthropic.com/v1/messages'
 const TIMEOUT_MS = 30_000
 
 export const PHOTO_TYPES = new Set(['image/jpeg', 'image/webp', 'image/png'])
@@ -207,33 +205,6 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(s)
 }
 
-interface ClaudeResponse {
-  stop_reason?: string
-  content?: Array<{ type: string; text?: string }>
-  usage?: { input_tokens?: number; output_tokens?: number }
-}
-
-/**
- * Logs why a photo couldn't be read (`[food-photo]` in the Worker log: the `bun run dev`
- * terminal locally, `wrangler tail` or the Cloudflare dashboard on a deployed site) and answers
- * a friendly 502. On local and dev sites the reason is added to the message, so it shows in the
- * app. Never logs the photo or the person's note.
- */
-function unreadable(
-  env: Bindings,
-  meter: ClaudeMeter,
-  reason: string,
-  detail?: unknown,
-): HTTPException {
-  console.error(`[food-photo] ${reason}`, detail ?? '')
-  meter.outcome = 'failed'
-  meter.failReason = reason.slice(0, 300)
-  const message = 'Couldn’t read that photo. Try again or type it in.'
-  return new HTTPException(502, {
-    message: isTestSite(env) ? `${message} (${reason})` : message,
-  })
-}
-
 /** How Claude reads a description in words ("2 eggs and toast") instead of a photo. */
 const TEXT_INSTRUCTIONS = `You estimate nutrition from what someone says they ate, for a fitness coaching app in South Africa.
 
@@ -261,7 +232,7 @@ export async function estimateFoodPhoto(
   meter.hadNote = Boolean(hint)
   // `return await`, not `return`: without a key askClaude fails at once, and a bare return would
   // leave that rejection without a handler for a moment (reported as unhandled).
-  return await askClaude(env, meter, INSTRUCTIONS, [
+  return await askClaudeForFood(env, meter, INSTRUCTIONS, [
     {
       type: 'image',
       source: { type: 'base64', media_type: photo.type, data: toBase64(photo.bytes) },
@@ -280,7 +251,7 @@ export async function estimateFoodText(
   meter: ClaudeMeter,
 ): Promise<Omit<FoodPhotoDraft, 'photosLeft'>> {
   meter.hadNote = true
-  const draft = await askClaude(env, meter, TEXT_INSTRUCTIONS, [
+  const draft = await askClaudeForFood(env, meter, TEXT_INSTRUCTIONS, [
     { type: 'text', text: `What the person ate: ${text}` },
   ])
   // Saved as "words" in the Claude costs, so photos and descriptions can be told apart.
@@ -288,84 +259,33 @@ export async function estimateFoodText(
   return { ...draft, label: null, kind: draft.kind === 'label' ? 'meal' : draft.kind }
 }
 
-async function askClaude(
+/** One food estimate through the shared Claude client, with the food reply's own checks. */
+async function askClaudeForFood(
   env: Bindings,
   meter: ClaudeMeter,
   system: string,
   content: unknown[],
 ): Promise<Omit<FoodPhotoDraft, 'photosLeft'>> {
-  const key = env.ANTHROPIC_API_KEY
-  if (!key) throw new HTTPException(503, { message: 'Food estimates aren’t set up yet.' })
-  const { model } = meter
-  const started = Date.now()
-  const fail = (reason: string, detail?: unknown) => {
-    meter.durationMs = Date.now() - started
-    return unreadable(env, meter, reason, detail)
-  }
-  let res: Response
-  try {
-    res = await fetch(API_URL, {
-      method: 'POST',
-      headers: {
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        // Room for the model's own thinking before the short JSON answer.
-        max_tokens: 4000,
-        system,
-        messages: [{ role: 'user', content }],
-        output_config: { format: { type: 'json_schema', schema: REPLY_SCHEMA } },
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    })
-  } catch (err) {
-    const timedOut = err instanceof Error && err.name === 'TimeoutError'
-    throw fail(
-      timedOut ? `Claude took longer than ${TIMEOUT_MS / 1000}s` : 'could not reach Claude',
-      err,
-    )
-  }
-  if (!res.ok) {
-    // Claude's own error text says what's wrong (bad key, no credit, unknown model …).
-    const body = (await res.json().catch(() => null)) as {
-      error?: { type?: string; message?: string }
-    } | null
-    const why = body?.error?.message ?? res.statusText
-    meter.requestId = res.headers.get('request-id')
-    throw fail(`Claude answered ${res.status} ${body?.error?.type ?? ''}: ${why}`, {
-      model,
-      requestId: res.headers.get('request-id'),
-    })
-  }
-  meter.requestId = res.headers.get('request-id')
-  const data = (await res.json().catch(() => null)) as ClaudeResponse | null
-  meter.usage = readClaudeUsage(data?.usage)
-  const text = data?.content?.find((b) => b.type === 'text')?.text
-  if (!text)
-    throw fail(`no answer from Claude (stop: ${data?.stop_reason ?? 'none'})`, {
-      model,
-      blocks: data?.content?.map((b) => b.type),
-    })
-  if (data?.stop_reason === 'max_tokens')
-    throw fail('Claude’s answer was cut off (max_tokens)', { model, usage: data.usage })
-  const draft = parseFoodPhotoReply(text)
-  if (!draft)
-    throw fail('Claude’s answer wasn’t in the expected shape', {
-      model,
-      // Only on local and dev sites: the start of what came back, to see what went wrong.
-      answer: isTestSite(env) ? text.slice(0, 500) : undefined,
-    })
-  meter.durationMs = Date.now() - started
+  const draft = await askClaude(
+    env,
+    {
+      tag: 'food-photo',
+      failMessage: 'Couldn’t read that photo. Try again or type it in.',
+      notSetUpMessage: 'Food estimates aren’t set up yet.',
+      system,
+      content,
+      schema: REPLY_SCHEMA,
+      parse: parseFoodPhotoReply,
+      // Room for the model's own thinking before the short JSON answer.
+      maxTokens: 4000,
+      timeoutMs: TIMEOUT_MS,
+      size: (d) => `read ${d.items.length} food(s)`,
+    },
+    meter,
+  )
   meter.outcome = draft.kind === 'not_food' ? 'not_food' : 'ok'
   meter.kind = draft.kind
   meter.items = draft.items.length
-  console.log(
-    `[food-photo] read ${draft.items.length} food(s) with ${model} in ${Date.now() - started} ms`,
-    data?.usage ?? '',
-  )
   return draft
 }
 

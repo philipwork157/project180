@@ -3,6 +3,7 @@ import { createDb } from '@project180/db'
 import { todayIn } from '@project180/shared'
 import { HTTPException } from 'hono/http-exception'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { claudeAnswered } from '../src/claude'
 import type { ClaudeMeter } from '../src/claude-calls'
 import { claimPhoto, estimateFoodPhoto, parseFoodPhotoReply, releasePhoto } from '../src/food-photo'
 import { foodPhotosAvailable, photoLimitFor } from '../src/settings'
@@ -421,18 +422,26 @@ describe('food photos', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       Response.json({ error: { type: 'overloaded_error' } }, { status: 529 }),
     )
-    await expect(
-      estimateFoodPhoto(keyed, photo, '', { model: 'claude-sonnet-5-5' }),
-    ).rejects.toMatchObject({ status: 502 })
+    const overloaded: ClaudeMeter = { model: 'claude-sonnet-5-5' }
+    await expect(estimateFoodPhoto(keyed, photo, '', overloaded)).rejects.toMatchObject({
+      status: 502,
+    })
+    // Claude never answered (an error status costs nothing): the photo is given back.
+    expect(claudeAnswered(overloaded)).toBe(false)
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       Response.json({
         stop_reason: 'end_turn',
         content: [{ type: 'text', text: 'A plate of food' }],
+        usage: { input_tokens: 900, output_tokens: 20 },
       }),
     )
-    await expect(
-      estimateFoodPhoto(keyed, photo, '', { model: 'claude-sonnet-5-5' }),
-    ).rejects.toBeInstanceOf(HTTPException)
+    const wrongShape: ClaudeMeter = { model: 'claude-sonnet-5-5' }
+    await expect(estimateFoodPhoto(keyed, photo, '', wrongShape)).rejects.toBeInstanceOf(
+      HTTPException,
+    )
+    // It answered and was paid for, just not in the right shape: it still counts.
+    expect(claudeAnswered(wrongShape)).toBe(true)
+    expect(wrongShape).toMatchObject({ outcome: 'failed' })
     await expect(
       estimateFoodPhoto(env, photo, '', { model: 'claude-sonnet-5-5' }),
     ).rejects.toMatchObject({ status: 503 })

@@ -143,7 +143,7 @@ export const adminCheckInRoutes = new Hono<AppEnv>()
   /** Set or move the next check-in (one per client), and how often it repeats. */
   .put('/:id/check-ins/next', async (c) => {
     const { db, user } = c.var
-    const person = await coachedPerson(db, user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, user, parseId(c.req.param('id')), { change: true })
     const input = await parseBody(c.req.raw, scheduleCheckInInput)
     const [existing] = await db
       .select({ id: checkIns.id })
@@ -166,7 +166,7 @@ export const adminCheckInRoutes = new Hono<AppEnv>()
   /** No next check-in for now. */
   .delete('/:id/check-ins/next', async (c) => {
     const { db, user } = c.var
-    const person = await coachedPerson(db, user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, user, parseId(c.req.param('id')), { change: true })
     await db
       .update(checkIns)
       .set({ status: 'cancelled' })
@@ -176,7 +176,7 @@ export const adminCheckInRoutes = new Hono<AppEnv>()
   /** Notes on a check-in (past or next), or moving the next one. */
   .patch('/:id/check-ins/:checkInId', async (c) => {
     const { db, user } = c.var
-    const person = await coachedPerson(db, user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, user, parseId(c.req.param('id')), { change: true })
     const input = await parseBody(c.req.raw, updateCheckInInput)
     const [row] = await db
       .update(checkIns)
@@ -195,7 +195,7 @@ export const adminCheckInRoutes = new Hono<AppEnv>()
   /** Done: saved with the coach's notes, and the next one scheduled when it repeats. */
   .post('/:id/check-ins/:checkInId/done', async (c) => {
     const { db, user } = c.var
-    const person = await coachedPerson(db, user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, user, parseId(c.req.param('id')), { change: true })
     const { coachNotes } = await parseBody(c.req.raw, completeCheckInInput)
     const [ci] = await db
       .select({ id: checkIns.id, dueDate: checkIns.dueDate, repeatWeeks: checkIns.repeatWeeks })

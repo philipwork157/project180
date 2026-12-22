@@ -51,10 +51,13 @@ async function issueToken(db: Db, userId: number, purpose: 'verify' | 'reset', m
 }
 
 /** The person a still-valid link belongs to, or null. */
+/**
+ * Uses up a link: deleted in the same statement that finds it, so two requests at once can't
+ * both use one link (only one gets the row back).
+ */
 async function redeem(db: Db, token: string, purpose: 'verify' | 'reset') {
   const [row] = await db
-    .select({ id: emailTokens.id, userId: emailTokens.userId })
-    .from(emailTokens)
+    .delete(emailTokens)
     .where(
       and(
         eq(emailTokens.tokenHash, await hashToken(token)),
@@ -62,6 +65,7 @@ async function redeem(db: Db, token: string, purpose: 'verify' | 'reset') {
         gt(emailTokens.expiresAt, new Date()),
       ),
     )
+    .returning({ id: emailTokens.id, userId: emailTokens.userId })
   return row ?? null
 }
 
@@ -120,6 +124,16 @@ export async function refuseUnverified(db: Db, email: string, token: string | nu
   return true
 }
 
+/** Removes a half-made sign-up (the account, then its new business). Never throws. */
+async function undoSignUp(db: Db, userId: number | null, businessId: number | null) {
+  try {
+    if (userId !== null) await db.delete(users).where(eq(users.id, userId))
+    if (businessId !== null) await db.delete(businesses).where(eq(businesses.id, businessId))
+  } catch (err) {
+    console.error('[signup] could not undo a failed sign-up', err)
+  }
+}
+
 export const accountRoutes = new Hono<AppEnv>()
   /**
    * Create your own account. In the phone app: someone who trains on their own (no coach, no
@@ -145,32 +159,43 @@ export const accountRoutes = new Hono<AppEnv>()
       throw new HTTPException(409, {
         message: 'That email already has an account. Sign in, or reset your password.',
       })
+    // All or nothing: if anything below fails, what was made so far is removed again, so a failed
+    // sign-up never leaves an empty business or a coach without the starter library behind.
     let businessId: number | null = null
-    if (coach) {
-      const [business] = await db
-        .insert(businesses)
-        .values({ name: input.businessName as string })
-        .returning({ id: businesses.id })
-      businessId = business?.id ?? null
-    }
-    const created = await createUserWithPassword(c.var.auth, {
-      name: input.name,
-      email: input.email,
-      password: input.password,
-      role: coach ? 'business_admin' : 'member',
-      businessId,
-      emailVerified: false,
-    })
-    // They ticked "I agree to the terms and privacy policy" (the form requires it).
-    await db.update(users).set({ termsAcceptedAt: new Date() }).where(eq(users.id, created.id))
-    if (coach && businessId !== null) await copyStarterLibrary(db, businessId, created.id)
-    // On their own: they build their own workouts, and the app's welcome wizard asks their goal
-    // and works out their calories (only ever for people who signed up themselves).
-    else
+    let createdId: number | null = null
+    let created: Awaited<ReturnType<typeof createUserWithPassword>>
+    try {
+      if (coach) {
+        const [business] = await db
+          .insert(businesses)
+          .values({ name: input.businessName as string })
+          .returning({ id: businesses.id })
+        businessId = business?.id ?? null
+      }
+      created = await createUserWithPassword(c.var.auth, {
+        name: input.name,
+        email: input.email,
+        password: input.password,
+        role: coach ? 'business_admin' : 'member',
+        businessId,
+        emailVerified: false,
+      })
+      createdId = created.id
+      // They ticked "I agree to the terms and privacy policy" (the form requires it). On their
+      // own: they build their own workouts, and the app's welcome wizard asks their goal and works
+      // out their calories (only ever for people who signed up themselves).
       await db
         .update(users)
-        .set({ quickWorkouts: true, needsOnboarding: true })
+        .set({
+          termsAcceptedAt: new Date(),
+          ...(coach ? {} : { quickWorkouts: true, needsOnboarding: true }),
+        })
         .where(eq(users.id, created.id))
+      if (coach && businessId !== null) await copyStarterLibrary(db, businessId, created.id)
+    } catch (err) {
+      await undoSignUp(db, createdId, businessId)
+      throw err
+    }
     await audit(db, {
       action: coach ? 'account.signup_coach' : 'account.signup',
       actor: created,

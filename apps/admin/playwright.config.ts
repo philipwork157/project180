@@ -29,7 +29,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: 'http://localhost:5174',
+    baseURL: 'http://localhost:4181',
     trace: 'on-first-retry',
     actionTimeout: 10_000,
     screenshot: 'only-on-failure',
@@ -57,7 +57,7 @@ export default defineConfig({
     },
     {
       name: 'phone',
-      testMatch: /(smoke|signed-in\/pages)\.spec\.ts/,
+      testMatch: /(smoke|signed-in\/(pages|group-formats))\.spec\.ts/,
       dependencies: ['setup'],
       use: { ...devices['Pixel 7'], ...signedIn },
     },
@@ -69,13 +69,13 @@ export default defineConfig({
     {
       command: 'bun run dev',
       cwd: '../app',
-      url: 'http://localhost:5173/api/health',
+      url: 'http://localhost:4180/api/health',
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
     {
       command: 'bun run dev',
-      url: 'http://localhost:5174/api/health',
+      url: 'http://localhost:4181/api/health',
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },

@@ -18,6 +18,7 @@ import {
   Droplet,
   Footprints,
   ListChecks,
+  Lock,
   Plus,
   Sparkles,
 } from 'lucide-react'
@@ -36,8 +37,8 @@ const errorText = (e: unknown) =>
   e instanceof ApiError ? e.message : 'Couldn’t save. Check your signal and try again.'
 
 /**
- * Your own daily habits (people without a coach): the water and step goals and anything else to
- * tick off each day. With a coach, the coach sets these in the dashboard.
+ * Your daily habits: the water and step goals and anything else to tick off each day. What your
+ * coach set is shown but locked (they change it); everything else is yours to set up.
  */
 export function MyHabitsSheet({
   open,
@@ -86,12 +87,17 @@ export function MyHabitsSheet({
 }
 
 function HabitList({ day, onOpen }: { day: HabitDay; onOpen: (view: View) => void }) {
+  const coach = day.coachName?.split(' ')[0] || 'your coach'
+  // With a coach, what they set is theirs: shown here, but only they change it.
+  const byCoach = `Set by ${coach}`
+  const coachOwns = (habit: Habit) => day.coachName !== null && habit.byCoach
   return (
     <>
       <div className="flex flex-col gap-1">
         <h2 className="font-display font-extrabold text-[24px] leading-7">Daily habits</h2>
         <p className="text-[14px] text-ink-muted">
           They show on Today and Fuel as a checklist: one tap when it’s done, no typing.
+          {day.coachName !== null && ` What ${coach} set stays as it is; add your own as well.`}
         </p>
       </div>
       <ul className="flex w-full flex-col">
@@ -99,17 +105,29 @@ function HabitList({ day, onOpen }: { day: HabitDay; onOpen: (view: View) => voi
           icon={<Droplet aria-hidden />}
           tint="bg-steel/20 text-steel-text"
           title={day.waterGoalMl === null ? 'Water' : `Drink ${formatWater(day.waterGoalMl)}`}
-          detail={day.waterGoalMl === null ? 'No goal yet' : 'Every day'}
+          detail={
+            day.waterGoalMl === null
+              ? 'No goal yet'
+              : day.waterGoalLocked
+                ? `Every day · ${byCoach}`
+                : 'Every day'
+          }
           action={day.waterGoalMl === null ? 'Set a goal' : 'Change'}
-          onClick={() => onOpen({ at: 'water' })}
+          onClick={day.waterGoalLocked ? undefined : () => onOpen({ at: 'water' })}
         />
         <Row
           icon={<Footprints aria-hidden />}
           tint="bg-clay/20 text-clay-text"
           title={day.stepGoal === null ? 'Steps' : `Walk ${stepsLabel(day.stepGoal)}`}
-          detail={day.stepGoal === null ? 'No goal yet' : 'Every day'}
+          detail={
+            day.stepGoal === null
+              ? 'No goal yet'
+              : day.stepGoalLocked
+                ? `Every day · ${byCoach}`
+                : 'Every day'
+          }
           action={day.stepGoal === null ? 'Set a goal' : 'Change'}
-          onClick={() => onOpen({ at: 'steps' })}
+          onClick={day.stepGoalLocked ? undefined : () => onOpen({ at: 'steps' })}
         />
         {day.habits.map((habit) => (
           <Row
@@ -119,9 +137,11 @@ function HabitList({ day, onOpen }: { day: HabitDay; onOpen: (view: View) => voi
               habit.kind === 'activity' ? 'bg-clay/20 text-clay-text' : 'bg-sand/20 text-sand-text'
             }
             title={habitTitle(habit)}
-            detail={daysLabel(habit.days)}
+            detail={
+              coachOwns(habit) ? `${daysLabel(habit.days)} · ${byCoach}` : daysLabel(habit.days)
+            }
             action="Change"
-            onClick={() => onOpen({ at: 'habit', habit })}
+            onClick={coachOwns(habit) ? undefined : () => onOpen({ at: 'habit', habit })}
           />
         ))}
       </ul>
@@ -157,32 +177,44 @@ function Row({
   title: string
   detail: string
   action: string
-  onClick: () => void
+  /** None: their coach set it, so it's shown with a lock instead. */
+  onClick?: () => void
 }) {
-  return (
-    <li className="border-border border-t first:border-t-0">
-      <button
-        type="button"
-        onClick={onClick}
-        className="-mx-2 flex min-h-16 w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2 text-left transition hover:bg-surface-raised active:scale-[0.99]"
+  const body = (
+    <>
+      <span
+        className={cn('grid size-10 shrink-0 place-items-center rounded-full [&_svg]:size-5', tint)}
       >
-        <span
-          className={cn(
-            'grid size-10 shrink-0 place-items-center rounded-full [&_svg]:size-5',
-            tint,
-          )}
-        >
-          {icon}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="font-semibold text-[15px]">{title}</span>
-          <span className="text-[13px] text-ink-muted">{detail}</span>
-        </span>
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-semibold text-[15px]">{title}</span>
+        <span className="text-[13px] text-ink-muted">{detail}</span>
+      </span>
+      {onClick ? (
         <span className="inline-flex shrink-0 items-center gap-1 font-bold text-[14px] text-brand-text">
           {action}
           <ChevronRight className="size-4" aria-hidden />
         </span>
-      </button>
+      ) : (
+        <Lock className="size-4 shrink-0 text-ink-muted" aria-label="Set by your coach" />
+      )}
+    </>
+  )
+  const row = '-mx-2 flex min-h-16 w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2'
+  return (
+    <li className="border-border border-t first:border-t-0">
+      {onClick ? (
+        <button
+          type="button"
+          onClick={onClick}
+          className={cn(row, 'text-left transition hover:bg-surface-raised active:scale-[0.99]')}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className={row}>{body}</div>
+      )}
     </li>
   )
 }
@@ -251,11 +283,11 @@ function HabitView({ habit, onDone }: { habit: Habit | null; onDone: () => void 
   )
 }
 
-/** Profile: your daily habits at a glance, with the editor one tap away (people on their own). */
+/** Profile: your daily habits at a glance, with the editor one tap away. */
 export function HabitsSetting({ timezone }: { timezone: string }) {
   const day = useQuery(habitDayQuery(todayIn(timezone))).data
   const [open, setOpen] = useState(false)
-  if (!day?.canEdit) return null
+  if (!day) return null
   const count =
     (day.waterGoalMl === null ? 0 : 1) + (day.stepGoal === null ? 0 : 1) + day.habits.length
   return (

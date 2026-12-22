@@ -8,22 +8,21 @@ import { type Db, exercises } from '@project180/db'
 import {
   GROUP_KINDS,
   type Me,
-  readClaudeUsage,
   type TrackingType,
+  tidyGroup,
   WORKOUT_SECTIONS,
   type WorkoutBuildResult,
   workoutInput,
 } from '@project180/shared'
-import { asc } from 'drizzle-orm'
+import { and, asc } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import { askClaude } from './claude'
 import type { ClaudeMeter } from './claude-calls'
-import { isTestSite } from './email'
 import type { Bindings } from './env'
-import { visibleTo } from './library'
+import { notHidden, visibleTo } from './library'
 import { assertExercisesUsable, createWorkout, detail } from './routes/workouts'
 
-const API_URL = 'https://api.anthropic.com/v1/messages'
 const TIMEOUT_MS = 90_000
 
 const INSTRUCTIONS = `You are a strength and conditioning coach building one workout for a coaching app in South Africa. The coach describes what they want; you build it ONLY from the exercise library you are given.
@@ -36,7 +35,7 @@ Rules:
 - Full workout: when the coach asks for a "full", "fully fledged" or "complete" workout, or names parts such as mobility, pre-mobility, abs, core, cardio, conditioning, finisher, stretching or cool-down, include every part they name, in their order. Without an order use: mobility warm-up (warm_up, 3 to 4 drills), main strength work (main), abs/core (main, after the strength work, often a circuit), cardio or conditioning (main, last, timed), cool-down stretches (cool_down, 3 to 4).
 - List exercises in the exact order they are done. Pick each part from the right kind of exercise: mobility and stretches from mobility/stretch exercises, abs from core exercises, cardio from cardio exercises. If the library has nothing for a part, leave it out and name it in "missing".
 - Each exercise: sets (1–10), rest_seconds (0–300). For exercises tracked by reps give reps_min and reps_max (equal for a fixed number); for exercises tracked by time give seconds instead and leave reps null.
-- Supersets and circuits: give the exercises the same group number (1, 2, …) and describe each group once in "groups" (kind superset, circuit or interval, rounds, and for intervals work_seconds and rest_seconds). Exercises not in a group have group null.
+- Supersets and circuits: give the exercises the same group number (1, 2, …) and describe each group once in "groups" (kind superset, circuit, interval, emom, amrap or for_time; rounds; for intervals work_seconds and rest_seconds per exercise; for emom work_seconds is the interval, usually 60, and rounds the times through the list; for amrap work_seconds is the time cap and rounds a rough guess; for for_time rounds is how many and work_seconds the time cap or null). Use emom, amrap and for_time for CrossFit, Hyrox and conditioning pieces. Exercises not in a group have group null.
 - Up to 16 exercises (a basic workout usually needs 5 to 8; a full one with every part 12 to 16). estimated_minutes includes every part. Keep notes short and practical (a cue or a tempo), or null.
 - name: short and clear, like "Upper Body Dumbbells A" (max 60 characters). description: one sentence for the coach.
 - Pelvic floor, pregnancy and postnatal work: only include it if the coach asks for it.`
@@ -166,7 +165,7 @@ export async function libraryFor(db: Db, user: Me): Promise<LibraryExercise[]> {
       trackingType: exercises.trackingType,
     })
     .from(exercises)
-    .where(visibleTo(exercises, user, false))
+    .where(and(visibleTo(exercises, user, false), notHidden(exercises.id, user)))
     .orderBy(asc(exercises.muscleGroup), asc(exercises.name))
 }
 
@@ -175,6 +174,7 @@ const TRACKED_BY: Record<TrackingType, string> = {
   reps: 'reps (bodyweight)',
   time: 'time',
   distance_time: 'time',
+  weight_distance: 'distance with a load (metres)',
 }
 
 export function libraryText(library: LibraryExercise[]) {
@@ -184,134 +184,6 @@ export function libraryText(library: LibraryExercise[]) {
         `${e.id} | ${e.name} | ${e.muscleGroup} | ${e.equipment} | ${TRACKED_BY[e.trackingType]}`,
     )
     .join('\n')
-}
-
-/** What a build asks Claude for. Shared by the workout and program builders. */
-export interface ClaudeRequest<T> {
-  /** For the logs and error messages: 'workout-builder', 'program-builder'. */
-  tag: string
-  /** Shown to the coach when it fails: 'Claude couldn’t build that workout. …' */
-  failMessage: string
-  system: string
-  /** The user turn, as separate text blocks. */
-  texts: string[]
-  /**
-   * How many of the first `texts` stay the same between builds (the library). They're cached with
-   * the instructions, so a second build within a few minutes pays about a tenth for them.
-   */
-  cachedTexts?: number
-  /** The JSON shape Claude must answer in (structured outputs). */
-  schema: object
-  /** Checks (and tidies) the answer. */
-  check: z.ZodType<T>
-  maxTokens: number
-  timeoutMs: number
-  /** For the log line: how big the answer was. */
-  size: (reply: T) => string
-}
-
-/** Logs why a build failed and answers a friendly 502 (with the reason on local and dev sites). */
-function failed(env: Bindings, tag: string, message: string, reason: string, detail?: unknown) {
-  console.error(`[${tag}] ${reason}`, detail ?? '')
-  return new HTTPException(502, { message: isTestSite(env) ? `${message} (${reason})` : message })
-}
-
-/**
- * Asks Claude for a JSON answer. Returns it checked; throws a friendly error otherwise. `meter`
- * carries the model to use and is filled in (tokens, time, outcome) so the call is saved either way.
- */
-export async function askClaude<T>(
-  env: Bindings,
-  req: ClaudeRequest<T>,
-  meter: ClaudeMeter,
-): Promise<T> {
-  const key = env.ANTHROPIC_API_KEY
-  if (!key) throw new HTTPException(503, { message: 'Build with Claude isn’t set up yet.' })
-  const { model } = meter
-  const started = Date.now()
-  const fail = (reason: string, detail?: unknown) => {
-    meter.durationMs = Date.now() - started
-    meter.outcome = 'failed'
-    meter.failReason = reason.slice(0, 300)
-    return failed(env, req.tag, req.failMessage, reason, detail)
-  }
-  let res: Response
-  try {
-    res = await fetch(API_URL, {
-      method: 'POST',
-      headers: {
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: req.maxTokens,
-        system: [
-          {
-            type: 'text',
-            text: req.system,
-            ...(req.cachedTexts ? {} : { cache_control: { type: 'ephemeral' } }),
-          },
-        ],
-        messages: [
-          {
-            role: 'user',
-            content: req.texts.map((text, i) => ({
-              type: 'text',
-              text,
-              // The cache covers everything up to and including this block.
-              ...(req.cachedTexts && i === req.cachedTexts - 1
-                ? { cache_control: { type: 'ephemeral' } }
-                : {}),
-            })),
-          },
-        ],
-        output_config: { format: { type: 'json_schema', schema: req.schema } },
-      }),
-      signal: AbortSignal.timeout(req.timeoutMs),
-    })
-  } catch (err) {
-    const timedOut = err instanceof Error && err.name === 'TimeoutError'
-    throw fail(
-      timedOut ? `Claude took longer than ${req.timeoutMs / 1000}s` : 'could not reach Claude',
-      err,
-    )
-  }
-  meter.requestId = res.headers.get('request-id')
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as {
-      error?: { type?: string; message?: string }
-    } | null
-    throw fail(
-      `Claude answered ${res.status} ${body?.error?.type ?? ''}: ${body?.error?.message ?? res.statusText}`,
-      { model, requestId: res.headers.get('request-id') },
-    )
-  }
-  const data = (await res.json().catch(() => null)) as {
-    stop_reason?: string
-    content?: Array<{ type: string; text?: string }>
-    usage?: unknown
-  } | null
-  meter.usage = readClaudeUsage(data?.usage)
-  const text = data?.content?.find((b) => b.type === 'text')?.text
-  if (!text) throw fail(`no answer from Claude (stop: ${data?.stop_reason ?? 'none'})`)
-  if (data?.stop_reason === 'max_tokens') throw fail('Claude’s answer was cut off')
-  let parsed: z.ZodSafeParseResult<T>
-  try {
-    parsed = req.check.safeParse(JSON.parse(text))
-  } catch {
-    throw fail('Claude’s answer wasn’t JSON', isTestSite(env) ? text.slice(0, 500) : undefined)
-  }
-  if (!parsed.success)
-    throw fail('Claude’s answer wasn’t in the expected shape', parsed.error.issues[0])
-  meter.durationMs = Date.now() - started
-  meter.outcome = 'ok'
-  console.log(
-    `[${req.tag}] ${req.size(parsed.data)} with ${model} in ${Date.now() - started} ms`,
-    data?.usage ?? '',
-  )
-  return parsed.data
 }
 
 /** Asks Claude for a workout. Returns its checked answer; throws a friendly error otherwise. */
@@ -387,10 +259,12 @@ export function toWorkoutInput(
     ],
     groups: reply.groups.map((g) => ({
       groupNumber: g.group,
-      kind: g.kind,
-      rounds: g.rounds,
-      workSeconds: g.kind === 'interval' ? g.work_seconds : null,
-      restSeconds: g.rest_seconds,
+      ...tidyGroup({
+        kind: g.kind,
+        rounds: g.rounds,
+        workSeconds: g.work_seconds,
+        restSeconds: g.rest_seconds,
+      }),
     })),
   })
   return result.success ? result.data : null

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   daysLabel,
   EVERY_DAY,
+  goalReminderNotification,
+  goalsLeft,
   type Habit,
   type HabitDay,
   habitChecklist,
@@ -27,6 +29,7 @@ const cycle: Habit = {
   minutes: 45,
   days: 0b0010101, // Mon, Wed, Fri
   since: '2026-12-01',
+  byCoach: true,
 }
 const sleep: Habit = {
   id: 2,
@@ -36,6 +39,7 @@ const sleep: Habit = {
   minutes: null,
   days: EVERY_DAY,
   since: '2026-12-01',
+  byCoach: true,
 }
 
 const day = (over: Partial<HabitDay> = {}): HabitDay => ({
@@ -48,7 +52,10 @@ const day = (over: Partial<HabitDay> = {}): HabitDay => ({
   stepsFilled: false,
   habits: [cycle, sleep],
   ticks: [],
-  canEdit: false,
+  coachName: 'Coach Anna',
+  waterGoalLocked: true,
+  stepGoalLocked: true,
+  reminders: true,
   ...over,
 })
 
@@ -131,6 +138,34 @@ describe('habitChecklist', () => {
     )
     expect(items[2]).toMatchObject({ done: true, detail: 'Did 60 min' })
     expect(items[3]).toMatchObject({ done: true, detail: null })
+  })
+})
+
+describe('goals reminder', () => {
+  const all = {
+    ticks: [
+      { habitId: 1, minutes: 45 },
+      { habitId: 2, minutes: null },
+    ],
+  }
+  it('counts what’s still open today', () => {
+    expect(goalsLeft(day())).toBe(4)
+    expect(goalsLeft(day({ waterMl: 3200, steps: 10000, ...all }))).toBe(0)
+    expect(goalsLeft(day({ waterGoalMl: null, stepGoal: null, habits: [] }))).toBe(0)
+  })
+
+  it('shows in the bell from 17:00 until everything is done', () => {
+    const at = (hour: number, over: Partial<HabitDay> = {}) =>
+      goalReminderNotification({ day: day(over), today: MONDAY, hour })
+    expect(at(17)).toMatchObject({ id: `goals:${MONDAY}`, kind: 'goals' })
+    expect(at(17)?.body).toContain('4 goals')
+    expect(at(16)).toBeNull()
+    expect(at(18, { reminders: false })).toBeNull()
+    expect(at(18, { waterMl: 3000, steps: 12000, ...all })).toBeNull()
+    expect(at(18, { waterMl: 3000, steps: 12000, ticks: all.ticks.slice(0, 1) })?.body).toContain(
+      'One goal',
+    )
+    expect(goalReminderNotification({ day: day(), today: '2026-12-08', hour: 20 })).toBeNull()
   })
 })
 

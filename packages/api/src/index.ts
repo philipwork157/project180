@@ -6,6 +6,7 @@ import { secureHeaders } from 'hono/secure-headers'
 import { appKindOf, createAuth } from './auth'
 import type { AppEnv } from './env'
 import { recordError } from './error-log'
+import { errorCode } from './errors'
 import { mountMedia } from './media'
 import { allowedOrigins, sameOrigin } from './origins'
 import { accountRoutes, EMAIL_NOT_VERIFIED_MESSAGE, refuseUnverified } from './routes/account'
@@ -15,6 +16,7 @@ import { adminOverviewRoutes } from './routes/admin-overview'
 import { adminSettingsRoutes } from './routes/admin-settings'
 import { adminUserRoutes } from './routes/admin-users'
 import { enrollmentRoutes } from './routes/enrollments'
+import { exerciseBuilderRoutes } from './routes/exercise-builder'
 import { exerciseRoutes } from './routes/exercises'
 import { adminInvitationRoutes } from './routes/invitations'
 import { meRoutes } from './routes/me'
@@ -43,6 +45,7 @@ export { dailyCleanup, runDailyCleanup } from './cleanup'
 export type { Bindings } from './env'
 export { recordError } from './error-log'
 export { runFoodReminders, sendFoodReminders } from './food-reminders'
+export { runGoalReminders, sendGoalReminders } from './goal-reminders'
 
 /** The whole API, mounted at /api. The web app's Worker serves it. */
 export function createApp() {
@@ -200,11 +203,17 @@ export function createApp() {
   app.route('/videos', videoRoutes)
   app.route('/workout-builder', workoutBuilderRoutes)
   app.route('/program-builder', programBuilderRoutes)
+  app.route('/exercise-builder', exerciseBuilderRoutes)
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404))
   app.onError((err, c) => {
-    if (err instanceof HTTPException)
-      return c.json({ error: err.message || 'This request isn’t allowed' }, err.status)
+    if (err instanceof HTTPException) {
+      const code = errorCode(err)
+      return c.json(
+        { error: err.message || 'This request isn’t allowed', ...(code ? { code } : {}) },
+        err.status,
+      )
+    }
     console.error(err)
     // Saved for the Platform page (and an alert email when there are many), after answering.
     const saving = recordError(

@@ -3,6 +3,7 @@ import {
   EQUIPMENT_LABELS,
   estimateQuickMinutes,
   exercisePhotos,
+  GROUP_KIND_HINTS,
   GROUP_KIND_LABELS,
   GROUP_KINDS,
   linkQuickNext,
@@ -666,6 +667,16 @@ function ItemRow({
               </button>
             </div>
           )}
+          {e.trackingType === 'weight_distance' && (
+            <TapStepper
+              label="Metres"
+              value={t.targetDistanceM ?? 25}
+              min={5}
+              max={1000}
+              step={5}
+              onChange={(n) => setTarget({ ...t, targetDistanceM: n })}
+            />
+          )}
           {e.trackingType === 'distance_time' && (
             <TapStepper
               label="Km"
@@ -714,12 +725,6 @@ function ItemRow({
   )
 }
 
-const GROUP_HINTS: Record<QuickGroup['kind'], string> = {
-  superset: 'Back to back, then rest. Rest is after each round.',
-  circuit: 'Every exercise once, then rest. Repeat for each round.',
-  interval: 'Work and rest on a timer, like Tabata.',
-}
-
 /** A group's settings: what kind, how many rounds, and rest. */
 function GroupHeader({
   group,
@@ -742,7 +747,7 @@ function GroupHeader({
           <p className="font-bold text-[15px] text-brand-text">
             {GROUP_KIND_LABELS[g.kind]} · {group.size} exercises
           </p>
-          <p className="text-[12px] text-ink-muted">{GROUP_HINTS[g.kind]}</p>
+          <p className="text-[12px] text-ink-muted">{GROUP_KIND_HINTS[g.kind]}</p>
         </div>
         <IconButton
           label="Undo this group"
@@ -773,14 +778,16 @@ function GroupHeader({
         ))}
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <TapStepper
-          label="Rounds"
-          value={g.rounds}
-          min={1}
-          max={QUICK_MAX_SETS}
-          onChange={(n) => onChange({ rounds: n })}
-        />
-        {interval && (
+        {g.kind !== 'amrap' && (
+          <TapStepper
+            label="Rounds"
+            value={g.rounds}
+            min={1}
+            max={QUICK_MAX_SETS}
+            onChange={(n) => onChange({ rounds: n })}
+          />
+        )}
+        {g.kind === 'interval' && (
           <TapStepper
             label="Work s"
             value={g.workSeconds ?? 20}
@@ -790,14 +797,35 @@ function GroupHeader({
             onChange={(n) => onChange({ workSeconds: n })}
           />
         )}
-        <TapStepper
-          label="Rest s"
-          value={g.restSeconds ?? (interval ? 10 : 90)}
-          min={0}
-          max={3600}
-          step={interval ? 5 : 15}
-          onChange={(n) => onChange({ restSeconds: n })}
-        />
+        {g.kind === 'emom' && (
+          <TapStepper
+            label="Every s"
+            value={g.workSeconds ?? 60}
+            min={15}
+            max={600}
+            step={15}
+            onChange={(n) => onChange({ workSeconds: n })}
+          />
+        )}
+        {(g.kind === 'amrap' || g.kind === 'for_time') && (
+          <TapStepper
+            label={g.kind === 'amrap' ? 'Minutes' : 'Cap min'}
+            value={Math.round((g.workSeconds ?? (g.kind === 'amrap' ? 720 : 1200)) / 60)}
+            min={1}
+            max={60}
+            onChange={(n) => onChange({ workSeconds: n * 60 })}
+          />
+        )}
+        {(interval || g.kind === 'superset' || g.kind === 'circuit') && (
+          <TapStepper
+            label="Rest s"
+            value={g.restSeconds ?? (interval ? 10 : 90)}
+            min={0}
+            max={3600}
+            step={interval ? 5 : 15}
+            onChange={(n) => onChange({ restSeconds: n })}
+          />
+        )}
       </div>
     </div>
   )

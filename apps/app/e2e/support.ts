@@ -4,7 +4,7 @@ import { type APIRequestContext, expect, type Locator, type Page, request } from
 import { E2E_COACH } from '@project180/api/e2e'
 import { todayIn } from '@project180/shared'
 
-export const BASE_URL = 'http://localhost:5173'
+export const BASE_URL = 'http://localhost:4180'
 
 const auth = path.join(import.meta.dirname, '.auth')
 /** The signed-in client (cookies and the phone's local storage), saved by global.setup.ts. */
@@ -126,4 +126,62 @@ export async function turnstileOn(api: APIRequestContext): Promise<boolean> {
     data: { email: 'e2e-nobody@project180.test' },
   })
   return !res.ok()
+}
+
+/**
+ * A conditioning workout the e2e coach starts on their own phone (staff may train in the app):
+ * an AMRAP of two exercises (1-minute cap) and a 2-round for-time pair. Returns the browser
+ * sign-in to open it with, and `discard` to cancel the session afterwards (the teardown deletes
+ * the E2E exercises and workout, and the session with them).
+ */
+export async function startConditioningWorkout(tag: string) {
+  const api = await coachApi()
+  const post = async <T>(url: string, data: unknown): Promise<T> => {
+    const res = await api.post(`/api${url}`, { data })
+    expect(res.status(), await res.text()).toBeLessThan(300)
+    return (await res.json()) as T
+  }
+  // Only one workout in progress at a time: cancel one an earlier, failed run left behind.
+  const active = await api.get('/api/me/plan')
+  const plan = (await active.json()) as { activeSession?: { id: number } | null }
+  if (plan.activeSession) await api.post(`/api/sessions/${plan.activeSession.id}/cancel`)
+  const names = ['Burpees', 'Wall Balls', 'Thrusters', 'Pull-ups'].map((n) => `E2E ${n} ${tag}`)
+  const ids: number[] = []
+  for (const name of names) {
+    const { exercise } = await post<{ exercise: { id: number } }>('/exercises', {
+      name,
+      muscleGroup: 'full_body',
+      trackingType: 'reps',
+    })
+    ids.push(exercise.id)
+  }
+  const [a = 0, b = 0, c = 0, d = 0] = ids
+  const name = `E2E Conditioning ${tag}`
+  const { workout } = await post<{ workout: { id: number } }>('/workouts', {
+    name,
+    exercises: [
+      { exerciseId: a, targetSets: 3, targetRepsMin: 10, supersetGroup: 1 },
+      { exerciseId: b, targetSets: 3, targetRepsMin: 15, supersetGroup: 1 },
+      { exerciseId: c, targetSets: 2, targetRepsMin: 21, supersetGroup: 2 },
+      { exerciseId: d, targetSets: 2, targetRepsMin: 21, supersetGroup: 2 },
+    ],
+    groups: [
+      { groupNumber: 1, kind: 'amrap', rounds: 3, workSeconds: 60, restSeconds: null },
+      { groupNumber: 2, kind: 'for_time', rounds: 2, workSeconds: 600, restSeconds: null },
+    ],
+  })
+  const { session } = await post<{ session: { id: number } }>('/sessions', {
+    clientUuid: crypto.randomUUID(),
+    workoutId: workout.id,
+  })
+  return {
+    name,
+    exercises: names,
+    sessionId: session.id,
+    storageState: await api.storageState(),
+    discard: async () => {
+      await api.post(`/api/sessions/${session.id}/cancel`)
+      await api.dispose()
+    },
+  }
 }

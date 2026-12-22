@@ -1,10 +1,10 @@
 # Copy to .dev.vars for local dev. Generate a secret with: openssl rand -base64 32
 BETTER_AUTH_SECRET=replace-me-with-a-long-random-string
-BETTER_AUTH_URL=http://localhost:5173
+BETTER_AUTH_URL=http://localhost:4180
 # The admin dev server signs in through this app locally
-TRUSTED_ORIGINS=http://localhost:5174
+TRUSTED_ORIGINS=http://localhost:4181
 # Links in emails point here
-APP_URL=http://localhost:5173
+APP_URL=http://localhost:4180
 # Email: without AWS keys, emails are only printed in the terminal.
 # AWS_ACCESS_KEY_ID=
 # AWS_SECRET_ACCESS_KEY=

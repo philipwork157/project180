@@ -24,7 +24,7 @@ import { Hono } from 'hono'
 import { myClients } from '../access'
 import { inChunks } from '../batch'
 import type { AppEnv } from '../env'
-import { libraryOnly, visibleTo } from '../library'
+import { libraryOnly, notHidden, visibleTo } from '../library'
 import { requireAdmin, requireUser } from '../middleware'
 import { sessionSummaries } from '../sessions'
 import { signedInSql } from '../users'
@@ -141,7 +141,10 @@ export const adminOverviewRoutes = new Hono<AppEnv>()
             ),
           ),
       ),
-      db.select({ n: count() }).from(exercises).where(visibleTo(exercises, me)),
+      db
+        .select({ n: count() })
+        .from(exercises)
+        .where(and(visibleTo(exercises, me), notHidden(exercises.id, me))),
       db
         .select({ n: count() })
         .from(workouts)

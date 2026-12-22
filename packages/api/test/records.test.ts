@@ -119,9 +119,15 @@ describe('invitations', () => {
     const { admin } = await setupHousehold()
     await createAdmin(OTHER, 'business_admin', 'Other Gym')
     const other = await signIn(OTHER.email, OTHER.password)
-    // Another business's client: refused, without saying whose.
+    // Another business's client: answered like a sent invitation, but nothing is made or sent,
+    // so nobody learns that they train with someone else.
     const taken = await invite(other, { name: 'Wife', email: MEMBER.email })
-    expect(taken.status).toBe(409)
+    expect(taken.status).toBe(201)
+    expect(taken.data.invitations).toEqual([])
+    const made = await env.DB.prepare('SELECT count(*) AS n FROM invitations WHERE email = ?')
+      .bind(MEMBER.email)
+      .first<{ n: number }>()
+    expect(made?.n).toBe(0)
     // Your own client.
     expect((await invite(admin, { name: 'Wife', email: MEMBER.email })).status).toBe(409)
 
@@ -350,13 +356,36 @@ describe('Add client: set up first, then a link to choose a password', () => {
     expect(added.data.user).toBeUndefined()
     const mine = await call<Json>('/me/invitations', { cookie: solo })
     expect(mine.data.invitations).toEqual([expect.objectContaining({ coachName: ADMIN.name })])
-    // Someone else's client, or one of yours: refused as before.
+    // One of yours: refused as before.
     const again = await call('/admin/users', {
       method: 'POST',
       cookie: coach,
       body: { name: 'Pieter', email: ADMIN.email, role: 'member' },
     })
     expect(again.status).toBe(409)
+  })
+
+  it('adding another gym’s client looks like any invitation, and they never get it', async () => {
+    const { member } = await setupHousehold()
+    await createAdmin(OTHER, 'business_admin', 'Other Gym')
+    const other = await signIn(OTHER.email, OTHER.password)
+    const added = await call<Json>('/admin/users', {
+      method: 'POST',
+      cookie: other,
+      body: { name: MEMBER.name, email: MEMBER.email, role: 'member' },
+    })
+    // The same answer as for someone on their own: nothing says they train elsewhere.
+    expect(added.status).toBe(201)
+    expect(added.data).toMatchObject({ invited: true })
+    expect(added.data.user).toBeUndefined()
+    // Sending the link answers like it went, but nothing is sent and they can't see it.
+    const sent = await call<Json>(`/admin/invitations/${added.data.invitationId}/resend`, {
+      method: 'POST',
+      cookie: other,
+    })
+    expect(sent.status).toBe(200)
+    expect(sent.data.link ?? null).toBeNull()
+    expect((await call<Json>('/me/invitations', { cookie: member })).data.invitations).toEqual([])
   })
 
   it('a coach still needs a password; other businesses see none of it', async () => {

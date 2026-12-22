@@ -228,7 +228,9 @@ function HabitRow({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="font-semibold text-[15px]">{row.title}</p>
-          <p className="text-[13px] text-ink-muted">{row.schedule}</p>
+          <p className="text-[13px] text-ink-muted">
+            {row.habit && !row.habit.byCoach ? `${row.schedule} · Added themselves` : row.schedule}
+          </p>
         </div>
         <IconButton
           label={`Change ${row.title}`}

@@ -6,18 +6,25 @@ import { z } from 'zod'
 import type { StaffRole } from './enums'
 
 /** The parts of the app that call Claude. */
-export const CLAUDE_FEATURES = ['food_photo', 'workout_builder', 'program_builder'] as const
+export const CLAUDE_FEATURES = [
+  'food_photo',
+  'workout_builder',
+  'program_builder',
+  'exercise_builder',
+] as const
 export type ClaudeFeature = (typeof CLAUDE_FEATURES)[number]
 export const CLAUDE_FEATURE_LABELS: Record<ClaudeFeature, string> = {
   food_photo: 'Food photos',
   workout_builder: 'Workout builder',
   program_builder: 'Program builder',
+  exercise_builder: 'Exercise builder',
 }
 /** Who the daily limit counts for, for the labels. */
 export const CLAUDE_LIMIT_UNITS: Record<ClaudeFeature, string> = {
   food_photo: 'photos per person per day',
   workout_builder: 'workouts per coach per day',
   program_builder: 'programs per coach per day',
+  exercise_builder: 'builds per coach per day',
 }
 
 /** How a call ended. */
@@ -70,6 +77,7 @@ export const DEFAULT_CLAUDE_LIMITS: Record<ClaudeFeature, number> = {
   food_photo: 50,
   workout_builder: 20,
   program_builder: 10,
+  exercise_builder: 20,
 }
 /** The most the platform admin can allow a day, per feature. */
 export const MAX_CLAUDE_LIMIT = 500
@@ -136,7 +144,22 @@ export interface ClaudeConfig {
   /** ANTHROPIC_API_KEY is set on this site; nothing calls Claude without it. */
   configured: boolean
   features: ClaudeFeatureConfig[]
+  /**
+   * The platform-wide monthly ceiling in whole US dollars: once this month's spend reaches it,
+   * every Claude feature pauses until the 1st. 0 = no ceiling.
+   */
+  monthlyCapUsd: number
+  /** What Claude cost this month so far, in millionths of a dollar. */
+  spentThisMonthMicros: number
 }
+
+/** The highest monthly cap the platform admin can set, in US dollars. */
+export const MAX_CLAUDE_MONTHLY_CAP_USD = 100_000
+
+/** The platform admin sets the monthly ceiling (0 = none). */
+export const claudeSpendCapInput = z.object({
+  monthlyCapUsd: z.number().int().min(0).max(MAX_CLAUDE_MONTHLY_CAP_USD),
+})
 
 /** The platform admin changes one feature: switch, model, limit or any of them. */
 export const claudeFeatureUpdate = z

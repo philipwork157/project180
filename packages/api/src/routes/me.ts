@@ -4,6 +4,7 @@ import {
   businesses,
   type Db,
   enrollments,
+  exercises,
   programs,
   pushSubscriptions,
   sessions,
@@ -23,6 +24,7 @@ import {
   isMember,
   isOnOwn,
   isoDate,
+  type KindExercise,
   type MyPlan,
   messageInput,
   messageReadInput,
@@ -33,8 +35,9 @@ import {
   startStarterProgramInput,
   todayIn,
   updateProfileInput,
+  workoutKind,
 } from '@project180/shared'
-import { and, asc, count, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
@@ -188,8 +191,9 @@ export async function buildPlans(
       [...daysOf.values()].flat().flatMap((d) => (d.workoutId === null ? [] : [d.workoutId])),
     ),
   ]
-  // Names and exercise counts only (counted in SQL, not by loading every exercise).
-  const [workoutRows, counts] = await Promise.all([
+  // Names, and each workout's exercises in brief (name, kind, part) for the count and the
+  // Run / Strength / Hyrox badge. Bounded by one person's program, never everyone's.
+  const [workoutRows, kindRows] = await Promise.all([
     inChunks(workoutIds, (ids) =>
       db
         .select({
@@ -202,13 +206,21 @@ export async function buildPlans(
     ),
     inChunks(workoutIds, (ids) =>
       db
-        .select({ workoutId: workoutExercises.workoutId, n: count() })
+        .select({
+          workoutId: workoutExercises.workoutId,
+          name: exercises.name,
+          category: exercises.category,
+          muscleGroup: exercises.muscleGroup,
+          section: workoutExercises.section,
+        })
         .from(workoutExercises)
-        .where(inArray(workoutExercises.workoutId, ids))
-        .groupBy(workoutExercises.workoutId),
+        .innerJoin(exercises, eq(exercises.id, workoutExercises.exerciseId))
+        .where(inArray(workoutExercises.workoutId, ids)),
     ),
   ])
-  const countOf = new Map(counts.map((r) => [r.workoutId, r.n]))
+  const itemsOf = new Map<number, KindExercise[]>()
+  for (const { workoutId, ...e } of kindRows)
+    itemsOf.set(workoutId, [...(itemsOf.get(workoutId) ?? []), e])
   const workoutOf = new Map(workoutRows.map((w) => [w.id, w]))
 
   for (const person of people) {
@@ -233,7 +245,13 @@ export async function buildPlans(
     const lookup: MyPlan['workouts'] = {}
     for (const d of days) {
       const w = d.workoutId === null ? undefined : workoutOf.get(d.workoutId)
-      if (w) lookup[w.id] = { ...w, exerciseCount: countOf.get(w.id) ?? 0 }
+      if (!w) continue
+      const items = itemsOf.get(w.id) ?? []
+      lookup[w.id] = {
+        ...w,
+        exerciseCount: items.length,
+        kind: workoutKind(items, { name: w.name }),
+      }
     }
     const assignment = assignedOf.get(enrollment.id)
     result.set(person.id, {
@@ -250,6 +268,7 @@ export async function buildPlans(
       days: calendar.map((d) => ({
         ...d,
         workoutName: d.workoutId ? (lookup[d.workoutId]?.name ?? null) : null,
+        workoutKind: d.workoutId ? (lookup[d.workoutId]?.kind ?? null) : null,
         sessionId:
           d.state === 'done' && d.programDayId !== null
             ? (sessionByDay.get(d.programDayId) ?? null)

@@ -12,7 +12,7 @@ function PlatformBusinesses() {
     <>
       <PageHeader
         title="Businesses"
-        subtitle="Every coaching business and its coaches, and the starter library new coaches get a copy of."
+        subtitle="Every coaching business and its coaches, and the starter library behind the shared exercises."
       />
       <div className="flex flex-col gap-5">
         <Businesses />

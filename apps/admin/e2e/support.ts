@@ -2,9 +2,9 @@ import path from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { todayIn } from '@project180/shared'
 
-export const BASE_URL = 'http://localhost:5174'
+export const BASE_URL = 'http://localhost:4181'
 /** The phone app's dev server: its sign-in is separate from the dashboard's. */
-export const APP_URL = 'http://localhost:5173'
+export const APP_URL = 'http://localhost:4180'
 
 const auth = path.join(import.meta.dirname, '.auth')
 /** The e2e coach signed in to the dashboard, saved by global.setup.ts. */

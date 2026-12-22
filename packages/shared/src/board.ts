@@ -10,6 +10,8 @@ export interface SetState {
   seconds: string
   /** Kilometres, for distance + time exercises. */
   distance?: string
+  /** Metres, for weight + distance exercises (a 50 m sled push). */
+  metres?: string
   /** Cardio extras, all optional: average heart rate, watts, climb in metres. */
   hr?: string
   watts?: string
@@ -58,6 +60,8 @@ export function buildBoard(session: SessionDetail): Board {
         reps: reps?.toString() ?? '',
         seconds: seconds?.toString() ?? '',
         distance: metres != null ? String(Math.round(metres) / 1000) : '',
+        metres:
+          ex.trackingType === 'weight_distance' && metres != null ? String(Math.round(metres)) : '',
         // Heart rate and power change every time: only what was logged, never last time's.
         hr: l?.avgHr?.toString() ?? '',
         watts: l?.avgWatts?.toString() ?? '',
@@ -84,6 +88,7 @@ export function toInt(v: string): number | null {
 /** What `PUT /sessions/:id/sets` is sent for one ticked set. */
 export function setPayload(exerciseId: number, set: SetState, isWarmup: boolean) {
   const km = toNumber(set.distance ?? '')
+  const metres = toNumber(set.metres ?? '')
   return {
     clientUuid: set.clientUuid,
     exerciseId,
@@ -93,7 +98,7 @@ export function setPayload(exerciseId: number, set: SetState, isWarmup: boolean)
     weightKg: toNumber(set.weight),
     reps: toInt(set.reps),
     durationSeconds: toInt(set.seconds),
-    distanceM: km !== null ? Math.round(km * 1000) : null,
+    distanceM: metres !== null ? Math.round(metres) : km !== null ? Math.round(km * 1000) : null,
     avgHr: wholeIn(set.hr, 30, 240),
     avgWatts: wholeIn(set.watts, 1, 2500),
     elevationM: wholeIn(set.climb, 1, 20_000),

@@ -21,3 +21,6 @@ packages/db/seed/starter-programs.sql
 
 # Screenshots and files Claude saves while working
 Claude outputs/
+
+# Full database dumps from db:reset (people's data: never commit)
+backups/

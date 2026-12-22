@@ -59,7 +59,8 @@ export function ClientChat({ clientId, name, me }: { clientId: number; name: str
       <header className="flex items-center gap-3 border-border border-b px-4 py-3 md:px-5">
         <MessageCircle className="size-5 shrink-0 text-brand-text" aria-hidden />
         <p className="min-w-0 flex-1 truncate text-[13px] text-ink-muted">
-          Private to {first} and their coach. Your messages reach {first}’s phone as a notification.
+          Seen by {first}, their coach and your business’s owners. Your messages reach {first}’s
+          phone as a notification.
         </p>
       </header>
       {query.isError ? (

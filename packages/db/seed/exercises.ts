@@ -666,9 +666,9 @@ export const EXERCISES: ExerciseSeed[] = [
   [
     "Farmer's Carry",
     'arms',
-    'dumbbell',
-    'time',
-    'Heavy weights at your sides, tall posture, walk steadily.',
+    'kettlebell',
+    'weight_distance',
+    'Heavy weights at your sides, tall posture, walk steadily. Log the weight in each hand.',
   ],
 
   // Core
@@ -784,7 +784,13 @@ export const EXERCISES: ExerciseSeed[] = [
     'Floor to overhead in one move. Reps per arm.',
   ],
   ['Man Maker', 'full_body', 'dumbbell', 'reps', 'Push-up, row each side, clean and press.'],
-  ['Sled Push', 'full_body', 'other', 'distance_time', 'Low body angle, drive with short steps.'],
+  [
+    'Sled Push',
+    'full_body',
+    'other',
+    'weight_distance',
+    'Low body angle, arms locked, drive with short quick steps. Log the total load on the sled.',
+  ],
   [
     'Bear Crawl',
     'full_body',
@@ -796,7 +802,7 @@ export const EXERCISES: ExerciseSeed[] = [
     'Wall Ball',
     'full_body',
     'other',
-    'reps',
+    'weight_reps',
     'Squat deep, throw the ball to the target, catch and repeat.',
   ],
 

@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/routeTree.gen.ts", "!**/drizzle", "!**/*.gen.ts", "!**/*.css"]
+    "includes": [
+      "**",
+      "!**/routeTree.gen.ts",
+      "!**/drizzle",
+      "!**/*.gen.ts",
+      "!**/*.css",
+      "!**/seed/snapshots"
+    ]
   },
   "formatter": {
     "enabled": true,

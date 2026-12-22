@@ -4,7 +4,9 @@
 //
 // Safety by construction: this file only reads the library and inserts new rows (createWorkout,
 // createProgram). It never updates or deletes anything that was there before; if a build fails
-// half-way, only the rows it just made are removed again. Editing stays in the program editor.
+// half-way, only the rows it just made are removed again. Library workouts Claude picks are
+// copied into new workouts for this program, so editing the new program (or its workouts) never
+// changes another program. Editing stays in the program editor.
 import { type Db, exercises, programs, workoutExercises, workouts } from '@project180/db'
 import {
   type Me,
@@ -13,18 +15,19 @@ import {
   programInput,
   WORKOUT_SECTIONS,
   type WorkoutSection,
+  workoutInput,
 } from '@project180/shared'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { chunk, inChunks, runAll } from './batch'
+import { askClaude } from './claude'
 import type { ClaudeMeter } from './claude-calls'
 import type { Bindings } from './env'
 import { libraryOnly, visibleTo } from './library'
 import { createProgram, programDetail } from './routes/programs'
-import { assertExercisesUsable, createWorkout } from './routes/workouts'
+import { assertExercisesUsable, createWorkout, detail } from './routes/workouts'
 import {
-  askClaude,
   EXERCISE_SCHEMA,
   GROUP_SCHEMA,
   int,
@@ -325,7 +328,11 @@ export async function buildProgram(
 
   const createdWorkouts: number[] = []
   let createdProgram: number | null = null
-  let saved: { row: typeof programs.$inferSelect; newWorkouts: ProgramBuildResult['newWorkouts'] }
+  let saved: {
+    row: typeof programs.$inferSelect
+    newWorkouts: ProgramBuildResult['newWorkouts']
+    copiedWorkouts: ProgramBuildResult['copiedWorkouts']
+  }
   try {
     const idOfKey = new Map<string, { id: number; name: string; exercises: number }>()
     for (const [key, input] of plan.newWorkouts) {
@@ -333,9 +340,48 @@ export async function buildProgram(
       createdWorkouts.push(row.id)
       idOfKey.set(key, { id: row.id, name: row.name, exercises: input.exercises.length })
     }
+    // Library workouts it picked become this program's own copies; the originals stay as they are.
+    const copyOf = new Map<number, ProgramBuildResult['copiedWorkouts'][number]>()
+    const sources = plan.reused.length
+      ? await db
+          .select()
+          .from(workouts)
+          .where(
+            and(
+              inArray(
+                workouts.id,
+                plan.reused.map((w) => w.id),
+              ),
+              visibleTo(workouts, user, false),
+              libraryOnly(workouts),
+            ),
+          )
+      : []
+    for (const source of sources) {
+      const from = await detail(db, source)
+      const row = await createWorkout(
+        db,
+        user,
+        workoutInput.parse({
+          name: `${from.name} · ${plan.name}`.slice(0, 80),
+          description: [from.description, `Copied from “${from.name}” for this program.`]
+            .filter(Boolean)
+            .join('\n\n')
+            .slice(0, 1000),
+          estimatedMinutes: from.estimatedMinutes,
+          exercises: from.exercises,
+          groups: from.groups,
+        }),
+      )
+      createdWorkouts.push(row.id)
+      copyOf.set(source.id, { id: row.id, name: row.name, fromId: source.id, fromName: from.name })
+    }
     const days = new Map<string, ProgramDayInput>()
     for (const s of plan.slots) {
-      const workoutId = 'key' in s.ref ? (idOfKey.get(s.ref.key)?.id ?? null) : s.ref.existing
+      const workoutId =
+        'key' in s.ref
+          ? (idOfKey.get(s.ref.key)?.id ?? null)
+          : (copyOf.get(s.ref.existing)?.id ?? null)
       days.set(`${s.week}:${s.day}`, {
         weekNumber: s.week,
         dayNumber: s.day,
@@ -360,7 +406,7 @@ export async function buildProgram(
     })
     const row = await createProgram(db, user, input)
     createdProgram = row.id
-    saved = { row, newWorkouts: [...idOfKey.values()] }
+    saved = { row, newWorkouts: [...idOfKey.values()], copiedWorkouts: [...copyOf.values()] }
   } catch (err) {
     // Take back only what this build just made (their days, rows and groups go with them).
     await runAll(db, [
@@ -374,7 +420,7 @@ export async function buildProgram(
   return {
     program: await programDetail(db, saved.row),
     newWorkouts: saved.newWorkouts,
-    reusedWorkouts: plan.reused,
+    copiedWorkouts: saved.copiedWorkouts,
     missing: reply.missing,
     note: reply.note,
   }

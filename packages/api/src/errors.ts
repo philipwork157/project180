@@ -32,8 +32,14 @@ export async function parseBody<S extends z.ZodType>(
 }
 
 /** 409: it can't be done until something else changes first. */
-export function conflict(message: string): never {
-  throw new HTTPException(409, { message })
+export function conflict(message: string, code?: string): never {
+  throw new HTTPException(409, { message, ...(code ? { cause: { code } } : {}) })
+}
+
+/** The `code` an HTTPException carries (see `conflict`), sent next to `error` so apps can tell cases apart. */
+export function errorCode(err: HTTPException): string | undefined {
+  const cause = err.cause as { code?: unknown } | undefined
+  return typeof cause?.code === 'string' ? cause.code : undefined
 }
 
 export function parseId(value: string): number {

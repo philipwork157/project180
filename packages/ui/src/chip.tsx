@@ -1,4 +1,4 @@
-import type { MuscleGroup } from '@project180/shared'
+import { type MuscleGroup, WORKOUT_KIND_LABELS, type WorkoutKind } from '@project180/shared'
 import type { ReactNode } from 'react'
 import { cn } from './cn'
 
@@ -50,5 +50,36 @@ export function Chip({
       {dot && <span aria-hidden className="size-1.5 rounded-full bg-current" />}
       {children}
     </span>
+  )
+}
+
+/** Endurance in steel, lifting in clay, mixed days in mauve. */
+export const WORKOUT_KIND_TONE: Record<WorkoutKind, Tone> = {
+  run: 'steel',
+  bike: 'steel',
+  swim: 'steel',
+  row: 'steel',
+  brick: 'steel',
+  endurance: 'steel',
+  hyrox: 'mauve',
+  hybrid: 'mauve',
+  conditioning: 'mauve',
+  strength: 'clay',
+  mobility: 'neutral',
+}
+
+/** What kind of session a workout is (Run, Brick, Hyrox, Strength…), as a small chip. */
+export function WorkoutKindChip({
+  kind,
+  className,
+}: {
+  kind: WorkoutKind | null | undefined
+  className?: string
+}) {
+  if (!kind) return null
+  return (
+    <Chip tone={WORKOUT_KIND_TONE[kind]} dot className={className}>
+      {WORKOUT_KIND_LABELS[kind]}
+    </Chip>
   )
 }

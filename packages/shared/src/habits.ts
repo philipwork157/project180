@@ -15,6 +15,7 @@ import { weekdayIndex } from './dates'
 import { formatNumber } from './format'
 import { isoDate } from './validators'
 import { formatWater, MAX_WATER_LOG_ML } from './water'
+import type { AppNotification } from './weigh-in'
 
 /** Water to add for the goal, as drinks no bigger than one log may be: 3 000 ml → [2 000, 1 000]. */
 export function waterFill(missingMl: number): number[] {
@@ -51,6 +52,8 @@ export interface Habit {
   days: number
   /** The day it was set up (their local day): earlier days don't count as missed. */
   since: string
+  /** Someone else (their coach) added it. While they have a coach, only the coach changes it. */
+  byCoach: boolean
 }
 
 /** One person's habits for a day, with what they've done. */
@@ -68,8 +71,13 @@ export interface HabitDay {
   habits: Habit[]
   /** Habits ticked that day, with the minutes logged for an activity. */
   ticks: Array<{ habitId: number; minutes: number | null }>
-  /** They set their own habits (no coach). With a coach, the coach does. */
-  canEdit: boolean
+  /** Their coach's name (null: on their own). */
+  coachName: string | null
+  /** Their coach set the water / step goal, so only the coach changes it. */
+  waterGoalLocked: boolean
+  stepGoalLocked: boolean
+  /** The 17:00 reminder when the day's goals aren't all done (Profile). */
+  reminders: boolean
 }
 
 export type ChecklistKind = 'water' | 'steps' | HabitKind
@@ -167,6 +175,42 @@ export function habitChecklist(day: HabitDay): ChecklistItem[] {
 /** How many of the day's items are done. */
 export function checklistProgress(items: ChecklistItem[]) {
   return { done: items.filter((i) => i.done).length, total: items.length }
+}
+
+/** The goals reminder: one push at 17:00 (Johannesburg) when the day's goals aren't all done. */
+export const GOAL_REMINDER_HOUR = 17
+
+/** The day's goals and habits not done yet (0 when there are none). */
+export function goalsLeft(day: HabitDay): number {
+  const { done, total } = checklistProgress(habitChecklist(day))
+  return total - done
+}
+
+/** The words of the reminder, pushed and in the bell. */
+export function goalReminderText(left: number) {
+  return {
+    title: 'Have you updated your goals?',
+    body:
+      left === 1
+        ? 'One goal is still open today. Tick it off when it’s done.'
+        : `${left} goals are still open today. Tick them off when they’re done.`,
+  }
+}
+
+/**
+ * The bell's copy of the goals reminder: from 17:00 on the day, while it's on and something on
+ * today's checklist isn't done. It clears itself once everything is ticked off.
+ */
+export function goalReminderNotification(input: {
+  day: HabitDay
+  today: string
+  hour: number
+}): AppNotification | null {
+  const { day, today, hour } = input
+  if (!day.reminders || day.date !== today || hour < GOAL_REMINDER_HOUR) return null
+  const left = goalsLeft(day)
+  if (left === 0) return null
+  return { id: `goals:${today}`, kind: 'goals', ...goalReminderText(left) }
 }
 
 /** A person's habits over a run of days, for their coach. */

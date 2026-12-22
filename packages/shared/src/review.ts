@@ -30,6 +30,14 @@ export function setResultLabel(set: SetValues, trackingType: TrackingType): stri
     ].filter(Boolean)
     return parts.length ? parts.join(' · ') : '–'
   }
+  if (trackingType === 'weight_distance') {
+    const parts = [
+      set.weightKg ? `${formatWeight(set.weightKg)} kg` : null,
+      set.distanceM ? `${Math.round(set.distanceM)} m` : null,
+      set.durationSeconds ? formatDuration(set.durationSeconds) : null,
+    ].filter(Boolean)
+    return parts.length ? parts.join(' × ') : '–'
+  }
   const reps = set.reps ?? 0
   if (trackingType === 'weight_reps' && set.weightKg)
     return `${formatWeight(set.weightKg)} kg × ${reps}`
@@ -42,6 +50,8 @@ export function setTargetLabel(item: WorkoutExerciseItem, setNumber: number): st
     return item.targetSeconds ? formatDuration(item.targetSeconds) : '–'
   if (item.trackingType === 'distance_time')
     return item.targetDistanceM ? km(item.targetDistanceM) : '–'
+  if (item.trackingType === 'weight_distance')
+    return item.targetDistanceM ? `${Math.round(item.targetDistanceM)} m` : '–'
   const perSet = item.targetRepsPerSet?.[setNumber - 1]
   const reps = perSet != null ? String(perSet) : repsLabel(item)
   return reps === 'max' ? 'Max reps' : `${reps} reps`
@@ -71,6 +81,7 @@ function score(set: SetValues, trackingType: TrackingType): [number, number] {
   if (trackingType === 'weight_reps') return [set.weightKg ?? 0, set.reps ?? 0]
   if (trackingType === 'reps') return [set.reps ?? 0, 0]
   if (trackingType === 'time') return [set.durationSeconds ?? 0, 0]
+  if (trackingType === 'weight_distance') return [set.weightKg ?? 0, set.distanceM ?? 0]
   return [set.distanceM ?? 0, -(set.durationSeconds ?? 0)]
 }
 

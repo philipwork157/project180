@@ -102,10 +102,10 @@ describe('coach sees a client’s workout', () => {
     const done = await call<Json>(`/admin/users/${sam}/workouts/${sessionId}`, { cookie: coach })
     expect(done.data.session).toMatchObject({ status: 'completed', feeling: 4 })
 
-    // Workouts stay between a client and their own coach: an owner who isn't Sam's coach gets 404.
+    // The owner of Sam's business sees it too, even though they aren't Sam's coach.
     expect(
       (await call(`/admin/users/${sam}/workouts/${sessionId}`, { cookie: owner })).status,
-    ).toBe(404)
+    ).toBe(200)
   })
 
   it('nobody else can read it', async () => {

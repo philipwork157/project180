@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
   const dev = mode === 'dev'
   const icons = dev ? '/icons/dev' : '/icons'
   return {
-    server: { port: 5173, strictPort: true },
+    server: { port: 4180, strictPort: true },
     plugins: [
       // Must come before react(): generates src/routeTree.gen.ts from src/routes.
       tanstackRouter({ target: 'react', autoCodeSplitting: true }),

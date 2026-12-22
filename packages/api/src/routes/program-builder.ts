@@ -1,13 +1,18 @@
 import { programBuildInput } from '@project180/shared'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
-import { assertWithinClaudeLimit, type ClaudeMeter, recordClaudeCall } from '../claude-calls'
+import {
+  type ClaudeMeter,
+  claimClaudeCall,
+  recordClaudeCall,
+  releaseClaudeCall,
+} from '../claude-calls'
 import type { AppEnv } from '../env'
 import { parseBody } from '../errors'
 import { requireAdmin, requireUser } from '../middleware'
 import { buildProgram } from '../program-builder'
 import { assertCanSend } from '../rate-limit'
-import { claudeFeature } from '../settings'
+import { assertClaudeBudget, claudeFeature } from '../settings'
 
 /**
  * "Build with Claude" for programs (staff only): describe a program, get a new one in the
@@ -32,13 +37,17 @@ export const programBuilderRoutes = new Hono<AppEnv>()
       })
     // A few builds a minute at most (shares the chat send limit), and the hard daily limit.
     await assertCanSend(c.env.SEND_LIMIT, user.id)
-    await assertWithinClaudeLimit(db, user.id, 'program_builder', f.limitPerDay)
     const { prompt } = await parseBody(c.req.raw, programBuildInput)
+    // The month's spend ceiling, then claim today's call before asking (a burst can't pass the limit).
+    await assertClaudeBudget(db)
     const meter: ClaudeMeter = { model: f.model }
+    await claimClaudeCall(db, user.id, 'program_builder', meter, f.limitPerDay)
     try {
       return c.json(await buildProgram(db, c.env, user, prompt, meter), 201)
     } finally {
+      // A call that never reached Claude (a library problem first) cost nothing: give it back.
       if (meter.outcome || meter.usage || meter.failReason)
         await recordClaudeCall(db, user.id, 'program_builder', meter)
+      else await releaseClaudeCall(db, meter)
     }
   })

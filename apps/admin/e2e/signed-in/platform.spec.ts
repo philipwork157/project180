@@ -48,6 +48,30 @@ test.describe('as the platform admin', () => {
   })
 })
 
+test.describe('Claude monthly spend limit', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  test('the platform admin sets a monthly limit and takes it off again', async ({ page }) => {
+    await page.goto('/login')
+    await page.getByLabel('Email').fill(E2E_PLATFORM.email)
+    await page.getByLabel('Password', { exact: true }).fill(E2E_PLATFORM.password)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL(/\/platform$/)
+    await page.goto('/platform/claude')
+    const card = page.getByRole('region', { name: 'Monthly spend limit' })
+    await expect(card).toBeVisible()
+    const limit = card.getByLabel('Limit in US dollars')
+    await limit.fill('50')
+    await card.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Claude pauses at $50 a month')).toBeVisible()
+    await expect(card.getByText(/of \$50\.00 this month/)).toBeVisible()
+    await limit.fill('0')
+    await card.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('No monthly limit on Claude')).toBeVisible()
+    await expectNoSidewaysScroll(page)
+  })
+})
+
 test('a coach can’t open the Platform pages', async ({ page }) => {
   await page.goto('/platform')
   await expect(page).toHaveURL(/\/$/)

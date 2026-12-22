@@ -12,7 +12,7 @@ bun run db:generate         # writes SQL migrations from the schema
 bun run db:migrate          # creates the local D1 database
 bun run format              # tidy formatting once
 bun run check               # lint + typecheck + tests
-bun run dev                 # app http://localhost:5173 · admin http://localhost:5174
+bun run dev                 # app http://localhost:4180 · admin http://localhost:4181
 ```
 
 Create your admin account(s) with `bun run admin:create` (it asks for name, email and a hidden password, and can add several in one go). There is no sign-up page: everyone else is added in the admin under **Users → Add person**, and signs in to the app with the email and temporary password you give them.
@@ -21,7 +21,7 @@ The local database lives in `.wrangler/state` at the repo root. Locally the phon
 
 Each app has a `.dev.vars` with local secrets (already created, not committed). See `.dev.vars.example` in each app. The admin finds the phone app (for exercise photos and the "Open the phone app" link) through `VITE_APP_URL` in its `.env.*` files; the phone app never links to the admin.
 
-To try it on your phone, run `bun run dev -- --host` and open your Mac's IP on port 5173 on the same Wi-Fi. Installing to the home screen needs HTTPS, so use the deployed site for that.
+To try it on your phone, run `bun run dev -- --host` and open your Mac's IP on port 4180 on the same Wi-Fi. Installing to the home screen needs HTTPS, so use the deployed site for that.
 
 ## Everyday commands
 
@@ -95,6 +95,20 @@ cd ../admin   && bunx wrangler secret put AWS_ACCESS_KEY_ID --env dev && bunx wr
 ## Starter library
 
 `bun run db:seed` fills the library with about 660 exercises (each with a form cue and search words, so "hamstrings" or "pelvic floor" finds them) and 19 workouts, owned by the first owner: about 490 strength, 120 mobility (warm-ups, stretches, yoga, foam rolling) and 50 cardio. It covers bodybuilding staples, machines and cables, kettlebells, bands, TRX, Pilates, plyometrics, rehab and seniors, pregnancy and postnatal, and pelvic floor and deep core. The lists live in `packages/db/seed/exercises*.ts`. About 220 of them come with start and finish photos from [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain), each matched and checked by hand; clients tap the photo on the workout screen to see them larger with the form cue. See "Exercise photos" in CLAUDE.md before adding more. Running it again also adds search words to exercises that don't have any yet. Create your account first. It is safe to run again: anything that already exists by name is skipped and nothing you've edited is changed. Use `bun run db:seed:remote` for the live database. Edit the lists in `packages/db/seed/`. It adds no programs: build those in the admin. Use `bun run db:seed:dev` for the Cloudflare dev database.
+
+## Starting over (wipe everything but the exercises)
+
+`bun run db:reset -- --confirm-reset` deletes every account except the platform admin, every business, everyone's training, food, habits, chats and notifications, the library's workouts, programs and recipes, the Claude call log, the caches and the logs. Site settings stay, and photos in R2 are never touched. Add `--delete-platform-admin` to delete your platform admin account too. Before deleting, it saves a full backup to `backups/` and the exercises to `packages/db/seed/snapshots/`, and it makes you type the database name.
+
+Always do it locally first, then dev, then live:
+
+```bash
+bun run db:reset -- --confirm-reset                                     # 1. wipe (:dev / :live for the others)
+bun run admin:create                                                    # 2. platform admin if deleted, then yourself as business admin of e.g. "Project 180"
+bun run db:restore -- --business "Project 180" --exercises-only         # 3. exercises back; that business becomes the starter library
+```
+
+Then everyone signs up again: business admins on the admin sign-up page (they add their coaches, and coaches add their clients), and users on their own in the app. `--keep-library` gives the old, partial reset that keeps the starter library business and its staff.
 
 ## Exercise photos and videos
 
@@ -244,8 +258,8 @@ Leave out `--env dev` for the live site. Keep the pair: changing it signs every 
 ## Layout
 
 ```
-apps/app            Phone PWA (port 5173): today, calendar, workouts, progress, profile
-apps/admin          Admin dashboard (port 5174): exercises, workouts, programs, users
+apps/app            Phone PWA (port 4180): today, calendar, workouts, progress, profile
+apps/admin          Admin dashboard (port 4181): exercises, workouts, programs, users
   */worker/index.ts each app's Worker mounts the shared API at /api
 packages/api        Hono API + Better Auth (tests run in the Workers runtime)
 packages/client     Browser helpers both apps share: API calls, auth client, queries, theme

@@ -13,9 +13,10 @@ import {
   buildBoard,
   enduranceTargets,
   type FinishResult,
-  failedSets,
   formatDuration,
   GROUP_KIND_LABELS,
+  groupResultLabel,
+  groupSummary,
   hrZone,
   hrZoneLabel,
   MUSCLE_GROUP_LABELS,
@@ -24,9 +25,9 @@ import {
   reviveBoard,
   type SessionDetail,
   type SetState,
-  setPayload,
   toNumber,
   uniqueExercises,
+  usesTimer,
   WORKOUT_SECTION_LABELS,
   type WorkoutExerciseItem,
   type WorkoutGroup,
@@ -67,7 +68,9 @@ import { IntervalTimer } from '../components/interval-timer'
 import { RestTimer } from '../components/rest-timer'
 import { Sheet } from '../components/sheet'
 import { SwapSheet } from '../components/swap-sheet'
+import { WodTimer } from '../components/wod-timer'
 import { useHeartbeat } from '../lib/use-heartbeat'
+import { useSetSync } from '../lib/use-set-sync'
 
 export const Route = createFileRoute('/workout/$sessionId')({
   beforeLoad: async ({ context }) => {
@@ -123,6 +126,8 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
   const [finishing, setFinishing] = useState(false)
   const [result, setResult] = useState<FinishResult | null>(null)
   const [intervals, setIntervals] = useState<number | null>(null)
+  // AMRAP and for-time scores, offered as the workout's note when finishing.
+  const [results, setResults] = useState<Record<number, string>>({})
   const [confirmRestart, setConfirmRestart] = useState(false)
   const [stopping, setStopping] = useState(false)
   const restart = useMutation({
@@ -135,6 +140,7 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
         // ignore
       }
       setRest(null)
+      sync.reset()
       setBoard(buildBoard(fresh))
       queryClient.setQueryData(sessionQuery(session.id).queryKey, fresh)
       void queryClient.invalidateQueries({ queryKey: ['plan'] })
@@ -174,48 +180,13 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
   warmUps.current = new Set(
     session.exercises.filter((e) => e.section === 'warm_up').map((e) => e.exerciseId),
   )
-  const sendSet = useCallback(
-    async (exerciseId: number, set: SetState) => {
-      patchSet(exerciseId, set.clientUuid, { sync: 'saving' })
-      try {
-        await api(`/sessions/${session.id}/sets`, {
-          method: 'PUT',
-          // Warm-ups don't count towards volume or records.
-          body: setPayload(exerciseId, set, warmUps.current.has(exerciseId)),
-        })
-        patchSet(exerciseId, set.clientUuid, { sync: 'idle' })
-      } catch (err) {
-        // 409: the workout was finished elsewhere, so retrying can never succeed. Stop.
-        const final = err instanceof ApiError && err.status === 409
-        patchSet(exerciseId, set.clientUuid, { sync: final ? 'idle' : 'failed' })
-      }
-    },
-    [patchSet, session.id],
-  )
-  // Saves still on their way, so finishing can wait for them.
-  const inflight = useRef(new Set<Promise<void>>())
-  const pushSet = useCallback(
-    (exerciseId: number, set: SetState) => {
-      const p = sendSet(exerciseId, set)
-      inflight.current.add(p)
-      void p.finally(() => inflight.current.delete(p))
-      return p
-    },
-    [sendSet],
-  )
-
-  // Gym signal is patchy: retry anything that failed every few seconds and when back online.
-  useEffect(() => {
-    const retry = () => {
-      for (const { exerciseId, set } of failedSets(boardRef.current)) void pushSet(exerciseId, set)
-    }
-    const id = setInterval(retry, 8000)
-    window.addEventListener('online', retry)
-    return () => {
-      clearInterval(id)
-      window.removeEventListener('online', retry)
-    }
-  }, [pushSet])
+  const sync = useSetSync({
+    sessionId: session.id,
+    boardRef,
+    patchSet,
+    isWarmup: (exerciseId) => warmUps.current.has(exerciseId),
+  })
+  const { pushSet } = sync
 
   const groupOf = (ex: WorkoutExerciseItem) =>
     ex.supersetGroup !== null
@@ -229,8 +200,10 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
   function toggle(ex: WorkoutExerciseItem, set: SetState) {
     if (set.done) {
       patchSet(ex.exerciseId, set.clientUuid, { done: false, sync: 'idle' })
+      sync.forget(set.clientUuid)
       // Let a save that's still on its way land first, or it would bring the set back.
-      void Promise.all([...inflight.current])
+      void sync
+        .settled(set.clientUuid)
         .then(() => api(`/sessions/${session.id}/sets/${set.clientUuid}`, { method: 'DELETE' }))
         .catch(() => undefined)
       return
@@ -242,7 +215,7 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
     const group = groupOf(ex)
     if (!group) return startRest(ex.restSeconds)
     // In a superset or circuit, rest only once the whole round is done.
-    if (group.kind === 'interval') return
+    if (usesTimer(group.kind)) return
     const roundDone = exercises
       .filter((e) => e.supersetGroup === group.groupNumber && e.exerciseId !== ex.exerciseId)
       .every((e) => {
@@ -253,15 +226,38 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
     if (roundDone) startRest(group.restSeconds ?? 0)
   }
 
-  /** The interval timer finished (or stopped): log every set of the rounds that were done. */
-  function logIntervals(groupNumber: number, roundsDone: number, workSeconds: number) {
-    for (const ex of exercises.filter((e) => e.supersetGroup === groupNumber)) {
+  /**
+   * A group timer finished (or stopped): log every set of the rounds that were done. An AMRAP
+   * can go past the planned rounds, so extra rounds add sets (copying the last one's numbers).
+   */
+  function logIntervals(group: WorkoutGroup, roundsDone: number) {
+    for (const ex of exercises.filter((e) => e.supersetGroup === group.groupNumber)) {
       const timed = ex.trackingType === 'time' || ex.trackingType === 'distance_time'
-      for (const s of boardRef.current[ex.exerciseId] ?? []) {
+      const seconds = group.kind === 'interval' || group.kind === 'emom' ? group.workSeconds : null
+      const sets = boardRef.current[ex.exerciseId] ?? []
+      const timePatch = timed && seconds ? { seconds: String(seconds) } : {}
+      for (const s of sets) {
         if (s.done || s.setNumber > roundsDone) continue
-        const patch = { done: true, ...(timed ? { seconds: String(workSeconds) } : {}) }
+        const patch = { done: true, ...timePatch }
         patchSet(ex.exerciseId, s.clientUuid, patch)
         void pushSet(ex.exerciseId, { ...s, ...patch })
+      }
+      const last = sets.at(-1)
+      const extra: SetState[] = []
+      for (let n = sets.length + 1; n <= roundsDone; n++)
+        extra.push({
+          clientUuid: crypto.randomUUID(),
+          setNumber: n,
+          weight: last?.weight ?? '',
+          reps: last?.reps ?? '',
+          seconds: last?.seconds ?? '',
+          done: true,
+          sync: 'idle',
+          ...timePatch,
+        })
+      if (extra.length) {
+        setBoard((b) => ({ ...b, [ex.exerciseId]: [...(b[ex.exerciseId] ?? []), ...extra] }))
+        for (const set of extra) void pushSet(ex.exerciseId, set)
       }
     }
   }
@@ -288,10 +284,16 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
     })
   }
 
-  /** Before finishing: retries sets that failed to save and waits for everything still sending. */
+  /**
+   * Before finishing or swapping: retries sets that failed to save and waits for everything still
+   * sending. Refuses while any set still hasn't reached the server, so it is never lost.
+   */
   async function flushSets() {
-    for (const { exerciseId, set } of failedSets(boardRef.current)) void pushSet(exerciseId, set)
-    await Promise.all([...inflight.current])
+    const unsaved = await sync.flush()
+    if (unsaved > 0)
+      throw new Error(
+        `${unsaved} ${unsaved === 1 ? 'set hasn’t' : 'sets haven’t'} saved yet. Check your signal and try again: nothing is lost.`,
+      )
   }
 
   /** Ticks every untouched set that has numbers in it, and waits for them to save. */
@@ -299,7 +301,7 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
     const saves: Promise<void>[] = []
     for (const ex of exercises) {
       for (const s of boardRef.current[ex.exerciseId] ?? []) {
-        if (s.done || !(s.weight || s.reps || s.seconds)) continue
+        if (s.done || !(s.weight || s.reps || s.seconds || s.distance || s.metres)) continue
         patchSet(ex.exerciseId, s.clientUuid, { done: true })
         saves.push(pushSet(ex.exerciseId, { ...s, done: true }))
       }
@@ -491,19 +493,26 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
                 <span className="grid size-9 place-items-center rounded-full bg-brand font-display font-extrabold text-on-brand">
                   {block.letter}
                 </span>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-56">
                   <h2 className="font-bold text-[17px] text-brand-text">
-                    {GROUP_KIND_LABELS[g.kind]} · {g.rounds} {g.rounds === 1 ? 'round' : 'rounds'}
+                    {GROUP_KIND_LABELS[g.kind]}
+                    {g.kind !== 'amrap' && ` · ${g.rounds} ${g.rounds === 1 ? 'round' : 'rounds'}`}
                   </h2>
                   <p className="font-semibold text-[13px] text-ink-muted">
-                    {g.kind === 'interval'
-                      ? `${g.workSeconds ?? 20}s work, ${g.restSeconds ?? 10}s rest, each exercise in turn`
-                      : `Do them back to back, then rest ${g.restSeconds ? formatDuration(g.restSeconds) : 'as needed'}`}
+                    {g.kind === 'superset' || g.kind === 'circuit'
+                      ? `Do them back to back, then rest ${g.restSeconds ? formatDuration(g.restSeconds) : 'as needed'}`
+                      : groupSummary(g, block.items.length)}
                   </p>
                 </div>
-                {g.kind === 'interval' && (
+                {results[g.groupNumber] && (
+                  <p className="w-full rounded-md bg-surface px-3 py-2 font-bold text-[14px] text-brand-text">
+                    {results[g.groupNumber]}
+                  </p>
+                )}
+                {usesTimer(g.kind) && (
                   <Button
                     variant="primary"
+                    className="w-full sm:w-auto"
                     icon={<Timer className="size-[18px]" aria-hidden />}
                     onClick={() => setIntervals(g.groupNumber)}
                   >
@@ -589,16 +598,35 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
             const g = session.groups.find((x) => x.groupNumber === intervals)
             if (!g) return null
             const members = exercises.filter((e) => e.supersetGroup === intervals)
-            const work = g.workSeconds ?? 20
+            const name = session.workoutName ?? 'Workout'
+            if (g.kind === 'amrap' || g.kind === 'for_time')
+              return (
+                <WodTimer
+                  key="wod"
+                  title={`${name} · ${GROUP_KIND_LABELS[g.kind]}`}
+                  kind={g.kind}
+                  exercises={members.map((m) => m.exerciseName)}
+                  rounds={g.rounds}
+                  capSeconds={g.kind === 'amrap' ? (g.workSeconds ?? 720) : g.workSeconds}
+                  onFinish={(r) => {
+                    logIntervals(g, r.rounds)
+                    setResults((x) => ({ ...x, [g.groupNumber]: groupResultLabel(g, r) }))
+                  }}
+                  onClose={() => setIntervals(null)}
+                />
+              )
+            const emom = g.kind === 'emom'
+            const work = g.workSeconds ?? (emom ? 60 : 20)
             return (
               <IntervalTimer
                 key="intervals"
-                title={`${session.workoutName ?? 'Workout'} · intervals`}
+                title={`${name} · ${emom ? 'EMOM' : 'intervals'}`}
                 exercises={members.map((m) => m.exerciseName)}
                 rounds={g.rounds}
                 workSeconds={work}
-                restSeconds={g.restSeconds ?? 10}
-                onFinish={(n) => logIntervals(intervals, n, work)}
+                restSeconds={emom ? 0 : (g.restSeconds ?? 10)}
+                subtitle={emom ? groupSummary(g, members.length) : undefined}
+                onFinish={(n) => logIntervals(g, n)}
                 onClose={() => setIntervals(null)}
               />
             )
@@ -612,7 +640,7 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
         pendingId={swap.isPending ? (swap.variables?.to ?? null) : null}
         error={
           swap.isError
-            ? swap.error instanceof ApiError
+            ? swap.error instanceof Error
               ? swap.error.message
               : 'No connection. Try again when you have signal.'
             : null
@@ -642,6 +670,7 @@ function ActiveWorkout({ session }: { session: SessionDetail }) {
         unsynced={unsynced}
         onLogAll={logAllSets}
         onFlush={flushSets}
+        suggestedNotes={Object.values(results).join('\n')}
         onFinished={(r) => {
           clearActive()
           setFinishing(false)
@@ -722,6 +751,8 @@ function ExerciseCard({
 }) {
   const [showNote, setShowNote] = useState(false)
   const distance = ex.trackingType === 'distance_time'
+  // A sled, carry or sandbag: kg and metres.
+  const carry = ex.trackingType === 'weight_distance'
   const timed = ex.trackingType === 'time' || distance
   // Cardio time is logged in minutes (a 20-minute ride), everything else in seconds.
   const inMinutes = ex.muscleGroup === 'cardio'
@@ -734,8 +765,9 @@ function ExerciseCard({
   const zoneBpm = hrZoneLabel(ex.targetHrZone, me?.maxHr, me?.restingHr)
   // Cardio can also log heart rate, watts and climb from a watch or bike computer.
   const [extras, setExtras] = useState(() => sets.some((s) => s.hr || s.watts || s.climb))
-  const base =
-    distance && ex.targetDistanceM != null
+  const base = carry
+    ? `${ex.targetSets} × ${ex.targetDistanceM != null ? `${Math.round(ex.targetDistanceM)} m` : '–'}`
+    : distance && ex.targetDistanceM != null
       ? `${ex.targetSets} × ${formatKm(ex.targetDistanceM)}`
       : timed
         ? ex.targetSeconds == null
@@ -767,14 +799,16 @@ function ExerciseCard({
   const suggestion = heaviest + (heaviest >= 20 ? 2.5 : 1)
   const howTo = useExerciseHowTo(ex)
   // Only the columns this exercise logs; "Previous" only once there's a last time to show.
-  const hasPrevious = previous.some((p) => previousLabel(p, timed, repsOnly) !== null)
-  const fields: string[] = distance
-    ? ['km', inMinutes ? 'Minutes' : 'Seconds']
-    : timed
-      ? [inMinutes ? 'Minutes' : 'Seconds']
-      : repsOnly
-        ? ['Reps']
-        : ['kg', 'Reps']
+  const hasPrevious = previous.some((p) => previousLabel(p, timed, repsOnly, carry) !== null)
+  const fields: string[] = carry
+    ? ['kg', 'Metres']
+    : distance
+      ? ['km', inMinutes ? 'Minutes' : 'Seconds']
+      : timed
+        ? [inMinutes ? 'Minutes' : 'Seconds']
+        : repsOnly
+          ? ['Reps']
+          : ['kg', 'Reps']
   // Last time stays narrow, right next to the set number; the inputs take the rest of the row,
   // so a wide card never has an empty gap in the middle. No last time: no column at all.
   const rowColumns = {
@@ -893,7 +927,7 @@ function ExerciseCard({
       <ul className="mt-1 flex flex-col gap-2">
         {sets.map((s, i) => {
           const prev = previous[i]
-          const prevText = previousLabel(prev, timed, repsOnly)
+          const prevText = previousLabel(prev, timed, repsOnly, carry)
           const gain =
             !timed && !repsOnly && prev?.weightKg ? (toNumber(s.weight) ?? 0) - prev.weightKg : 0
           return (
@@ -922,6 +956,10 @@ function ExerciseCard({
                           prev.distanceM != null
                             ? String(Math.round(prev.distanceM) / 1000)
                             : s.distance,
+                        metres:
+                          carry && prev.distanceM != null
+                            ? String(Math.round(prev.distanceM))
+                            : s.metres,
                       }
                       navigator.vibrate?.(10)
                       onEdit(s, patch)
@@ -969,7 +1007,14 @@ function ExerciseCard({
                     </AnimatePresence>
                   </div>
                 )}
-                {distance ? (
+                {carry ? (
+                  <NumberCell
+                    label={`Set ${s.setNumber} distance in metres`}
+                    value={s.metres ?? ''}
+                    onChange={(v) => onEdit(s, { metres: v })}
+                    onBlur={() => onCommit(s)}
+                  />
+                ) : distance ? (
                   <TimeCell set={s} minutes={inMinutes} onEdit={onEdit} onCommit={onCommit} />
                 ) : timed ? null : (
                   <NumberCell
@@ -1073,8 +1118,13 @@ function previousLabel(
   p: PreviousSet | undefined,
   timed: boolean,
   repsOnly: boolean,
+  carry = false,
 ): string | null {
   if (!p) return null
+  if (carry)
+    return p.distanceM != null || p.weightKg != null
+      ? `${p.weightKg ?? '–'} × ${p.distanceM != null ? Math.round(p.distanceM) : '–'} m`
+      : null
   if (p.distanceM != null)
     return `${formatKm(p.distanceM)}${p.durationSeconds ? ` · ${formatDuration(p.durationSeconds)}` : ''}`
   if (timed) return p.durationSeconds !== null ? timeLabel(p.durationSeconds) : null
@@ -1297,6 +1347,7 @@ function FinishSheet({
   onFlush,
   onFinished,
   onDiscarded,
+  suggestedNotes = '',
 }: {
   open: boolean
   onClose: () => void
@@ -1308,9 +1359,14 @@ function FinishSheet({
   onFlush: () => Promise<void>
   onFinished: (result: FinishResult) => void
   onDiscarded: () => void
+  /** AMRAP and for-time scores: filled in as the note if it's still empty. */
+  suggestedNotes?: string
 }) {
   const [feeling, setFeeling] = useState<number | null>(null)
   const [notes, setNotes] = useState('')
+  useEffect(() => {
+    if (open && suggestedNotes) setNotes((n) => (n.trim() ? n : suggestedNotes))
+  }, [open, suggestedNotes])
   const [error, setError] = useState<string>()
   const finish = useMutation({
     mutationFn: (status: 'completed') =>
@@ -1345,7 +1401,8 @@ function FinishSheet({
       onFinished(await finish.mutateAsync(status))
     } catch (err) {
       setLoggingAll(false)
-      setError(err instanceof ApiError ? err.message : 'No connection. Try again in a moment.')
+      // Server refusals, no connection, and sets that haven't saved all carry a readable message.
+      setError(err instanceof Error ? err.message : 'No connection. Try again in a moment.')
     }
   }
 
@@ -1362,8 +1419,8 @@ function FinishSheet({
         />
         {unsynced > 0 && (
           <p className="rounded-md bg-sand/20 p-3 font-semibold text-[14px]">
-            {unsynced} {unsynced === 1 ? 'set is' : 'sets are'} still saving. Finishing now may
-            leave {unsynced === 1 ? 'it' : 'them'} out.
+            {unsynced} {unsynced === 1 ? 'set is' : 'sets are'} still saving. Finishing waits until{' '}
+            {unsynced === 1 ? 'it has' : 'they have'} reached the server.
           </p>
         )}
         {error && (

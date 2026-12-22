@@ -89,7 +89,7 @@ import { adminCheckInRoutes } from './check-ins'
 import { assignProgram } from './enrollments'
 import { adminFoodRoutes } from './food'
 import { adminHabitRoutes } from './habits'
-import { createInvitation, onTheirOwn } from './invitations'
+import { createInvitation } from './invitations'
 import { buildPlan } from './me'
 import { deleteClientProgram, findVisibleProgram } from './programs'
 import { sessionDetail } from './sessions'
@@ -556,9 +556,10 @@ export const adminUserRoutes = new Hono<AppEnv>()
     if (taken) {
       if (viaLink && taken.businessId === me.businessId)
         throw new HTTPException(409, { message: 'They’re already one of your clients.' })
-      if (!viaLink || !onTheirOwn(taken))
-        throw new HTTPException(409, { message: 'That email already has an account' })
-      // Already training on their own: invite them; they accept in the app and keep everything.
+      if (!viaLink) throw new HTTPException(409, { message: 'That email already has an account' })
+      // An account outside this business: always an invitation, so the answer never shows
+      // whether they train with another coach. Someone on their own sees it in the app and keeps
+      // everything; anyone else never gets it (they can't accept, and it's never emailed).
       const coach = coachId === me.id ? { id: me.id, name: me.name } : await coachNamed(db, coachId)
       // Not emailed yet: they see it on their Today screen, and the coach can email it too.
       const invitation = await createInvitation(env, db, me, {
@@ -683,7 +684,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
   })
   .put('/:id/quick-workouts', async (c) => {
     const { db } = c.var
-    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     if (!isMember(person.role)) forbidden('Coaches and owners can always build their own')
     const { enabled } = await parseBody(c.req.raw, quickWorkoutsAccessInput)
     await db.update(users).set({ quickWorkouts: enabled }).where(eq(users.id, person.id))
@@ -942,7 +943,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
   /** Wipe everything logged on their current program and start it again from a date. */
   .post('/:id/reset-program', async (c) => {
     const { db } = c.var
-    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const { startDate } = await parseBody(c.req.raw, resetProgramInput)
     const enrollment = await activeEnrollment(db, person.id)
     await db.batch([
@@ -957,7 +958,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
    */
   .post('/:id/program/start-date', async (c) => {
     const { db } = c.var
-    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const { startDate } = await parseBody(c.req.raw, resetProgramInput)
     const enrollment = await activeEnrollment(db, person.id)
     await db.update(enrollments).set({ startDate }).where(eq(enrollments.id, enrollment.id))
@@ -966,7 +967,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
   /** Take their current program away, with everything they logged on it. */
   .delete('/:id/program', async (c) => {
     const { db } = c.var
-    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const enrollment = await activeEnrollment(db, person.id)
     await db.batch([
       ...wipeEnrollment(db, enrollment.id),
@@ -978,7 +979,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
   /** Take their current program away but keep everything they logged; it shows under past programs. */
   .post('/:id/program/archive', async (c) => {
     const { db } = c.var
-    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const enrollment = await activeEnrollment(db, person.id)
     await db
       .update(enrollments)
@@ -989,7 +990,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
   /** Put a past program back as their current one, history and dates as they were. */
   .post('/:id/enrollments/:enrollmentId/restore', async (c) => {
     const { db } = c.var
-    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const row = await ownEnrollment(db, person.id, parseId(c.req.param('enrollmentId')))
     if (row.status === 'active') return c.body(null, 204)
     if (row.status === 'scheduled')
@@ -1013,7 +1014,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
    */
   .post('/:id/enrollments/:enrollmentId/restart', async (c) => {
     const { db } = c.var
-    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const row = await ownEnrollment(db, person.id, parseId(c.req.param('enrollmentId')))
     const { startDate, mode } = await parseBody(c.req.raw, restartProgramInput)
     if (row.status !== 'completed' && row.status !== 'cancelled')
@@ -1070,7 +1071,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
   /** Delete a past program and everything logged on it, or take a queued program off the list. */
   .delete('/:id/enrollments/:enrollmentId', async (c) => {
     const { db } = c.var
-    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const row = await ownEnrollment(db, person.id, parseId(c.req.param('enrollmentId')))
     await db.batch([
       ...wipeEnrollment(db, row.id),

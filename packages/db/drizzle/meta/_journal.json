@@ -351,6 +351,20 @@
       "when": 1796390508154,
       "tag": "0049_roles_renamed",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1797332112523,
+      "tag": "0050_flashy_proudstar",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1797866256638,
+      "tag": "0051_spooky_korvac",
+      "breakpoints": true
     }
   ]
 }

@@ -1,10 +1,14 @@
 import { ApiError, api, exercisesQuery, putExercise, workoutQuery } from '@project180/client'
 import {
+  EMOM_INTERVALS,
   type Exercise,
   formatDuration,
+  GROUP_KIND_HINTS,
   GROUP_KIND_LABELS,
   GROUP_KINDS,
   type GroupKind,
+  groupSeconds,
+  groupSummary,
   HR_ZONES,
   hrZone,
   isBusinessAdmin,
@@ -13,7 +17,10 @@ import {
   type MuscleGroup,
   matchesExercise,
   RPE_LABELS,
+  switchGroupKind,
+  TIME_CAPS,
   type TrackingType,
+  tidyGroup,
   WORKOUT_SECTION_LABELS,
   WORKOUT_SECTIONS,
   type WorkoutDetail,
@@ -169,6 +176,7 @@ function newRow(
   const timed = e.trackingType === 'time' || e.trackingType === 'distance_time'
   // Cardio is usually one continuous block: 1 set of 10 minutes, no rest.
   const cardio = timed && e.muscleGroup === 'cardio'
+  const carry = e.trackingType === 'weight_distance'
   return {
     key: crypto.randomUUID(),
     exerciseId: e.id,
@@ -176,8 +184,8 @@ function newRow(
     muscleGroup: e.muscleGroup,
     trackingType: e.trackingType,
     targetSets: cardio ? 1 : 3,
-    targetRepsMin: timed ? null : 8,
-    targetRepsMax: timed ? null : 12,
+    targetRepsMin: timed || carry ? null : 8,
+    targetRepsMax: timed || carry ? null : 12,
     repsPerSet: null,
     bodyweight: false,
     targetSeconds: cardio ? 600 : timed ? 60 : null,
@@ -186,7 +194,7 @@ function newRow(
     showNotes: false,
     group: null,
     section,
-    targetDistanceKm: null,
+    targetDistanceKm: carry ? 0.025 : null,
     targetPaceSeconds: null,
     targetHrZone: null,
     targetPowerPct: null,
@@ -250,13 +258,10 @@ function estimateMinutes(rows: Row[], groups: Record<number, GroupSettings> = {}
     if (counted.has(r.group)) continue
     counted.add(r.group)
     const members = rows.filter((x) => x.group === r.group)
-    const work = members.reduce(
-      (a, x) => a + (g.kind === 'interval' ? (g.workSeconds ?? 20) : (x.targetSeconds ?? 40)),
-      0,
+    seconds += groupSeconds(
+      g,
+      members.map((x) => x.targetSeconds ?? 40),
     )
-    const rest =
-      g.kind === 'interval' ? members.length * (g.restSeconds ?? 10) : (g.restSeconds ?? 90)
-    seconds += g.rounds * (work + rest)
   }
   return Math.max(0, Math.round(seconds / 60))
 }
@@ -305,8 +310,8 @@ function toInput(d: Draft): WorkoutInput {
       groupNumber: Number(n),
       kind: g.kind,
       rounds: g.rounds,
-      workSeconds: g.kind === 'interval' ? (g.workSeconds ?? 20) : null,
-      restSeconds: g.restSeconds,
+      workSeconds: tidyGroup(g).workSeconds,
+      restSeconds: tidyGroup(g).restSeconds,
     })),
   }
 }
@@ -330,9 +335,9 @@ function WorkoutEditorPage() {
       initial={workout.data ? fromWorkout(workout.data) : EMPTY}
       canEdit={
         !workout.data ||
-        workout.data.createdBy === me.id ||
-        isBusinessAdmin(me.role) ||
-        workout.data.clientId !== null
+        (workout.data.clientId !== null
+          ? workout.data.clientCoachId === me.id || workout.data.clientId === me.id
+          : workout.data.createdBy === me.id || isBusinessAdmin(me.role))
       }
       clientName={
         workout.data?.clientId != null ? (workout.data.clientName ?? 'this client') : null
@@ -880,6 +885,22 @@ function ExerciseRow({
                 aria-label="Target seconds"
               />
             </RowField>
+          ) : row.trackingType === 'weight_distance' ? (
+            <RowField label="Metres">
+              <Input
+                compact
+                className="tabular w-20 text-center font-bold"
+                inputMode="numeric"
+                placeholder="50"
+                disabled={disabled}
+                value={row.targetDistanceKm != null ? Math.round(row.targetDistanceKm * 1000) : ''}
+                onChange={(e) => {
+                  const m = parse(e.target.value)
+                  onChange({ targetDistanceKm: m != null ? m / 1000 : null })
+                }}
+                aria-label="Target distance in metres"
+              />
+            </RowField>
           ) : (
             <RowField label="Reps">
               {/* Same width in both modes, so every row's columns line up. */}
@@ -1233,17 +1254,38 @@ function GroupHeader({
   onUngroup: () => void
 }) {
   const g = group.settings
-  const interval = g.kind === 'interval'
+  const capSelect = (label: string, allowNone: boolean) => (
+    <RowField label={label}>
+      <Select
+        compact
+        className="w-28"
+        aria-label={label}
+        value={g.workSeconds ?? 0}
+        disabled={disabled}
+        onChange={(e) => {
+          const n = Number(e.target.value)
+          onChange({ workSeconds: n === 0 ? null : n })
+        }}
+      >
+        {allowNone && <option value={0}>No cap</option>}
+        {TIME_CAPS.map((s) => (
+          <option key={s} value={s}>
+            {formatDuration(s)}
+          </option>
+        ))}
+      </Select>
+    </RowField>
+  )
   return (
     <div className="mb-2 flex flex-wrap items-end gap-x-4 gap-y-3 rounded-lg bg-brand-soft px-4 py-3">
-      <div className="flex items-center gap-2 self-center">
-        <span className="grid size-8 place-items-center rounded-full bg-brand font-display font-extrabold text-[14px] text-on-brand">
+      <div className="flex min-w-0 items-center gap-2 self-center">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand font-display font-extrabold text-[14px] text-on-brand">
           {group.letter}
         </span>
-        <div>
+        <div className="min-w-0">
           <p className="font-bold text-[15px] text-brand-text">{GROUP_KIND_LABELS[g.kind]}</p>
           <p className="font-semibold text-[12px] text-ink-muted">
-            {group.size} exercises, back to back
+            {group.size} exercises · {groupSummary(g, group.size)}
           </p>
         </div>
       </div>
@@ -1253,19 +1295,9 @@ function GroupHeader({
           className="w-36"
           value={g.kind}
           disabled={disabled}
-          onChange={(e) => {
-            const kind = e.target.value as GroupKind
-            onChange(
-              kind === 'interval'
-                ? {
-                    kind,
-                    workSeconds: g.workSeconds ?? 20,
-                    restSeconds: g.restSeconds && g.restSeconds <= 60 ? g.restSeconds : 10,
-                    rounds: g.rounds || 8,
-                  }
-                : { kind, restSeconds: g.restSeconds ?? 90 },
-            )
-          }}
+          aria-label="Group type"
+          title={GROUP_KIND_HINTS[g.kind]}
+          onChange={(e) => onChange(switchGroupKind(g, e.target.value as GroupKind))}
         >
           {GROUP_KINDS.map((k) => (
             <option key={k} value={k}>
@@ -1274,16 +1306,18 @@ function GroupHeader({
           ))}
         </Select>
       </RowField>
-      <RowField label="Rounds">
-        <Stepper
-          label="rounds"
-          value={g.rounds}
-          min={1}
-          max={50}
-          onChange={(v) => onChange({ rounds: v ?? 1 })}
-        />
-      </RowField>
-      {interval ? (
+      {g.kind !== 'amrap' && (
+        <RowField label="Rounds">
+          <Stepper
+            label="rounds"
+            value={g.rounds}
+            min={1}
+            max={50}
+            onChange={(v) => onChange({ rounds: v ?? 1 })}
+          />
+        </RowField>
+      )}
+      {g.kind === 'interval' && (
         <>
           <RowField label="Work">
             <Select
@@ -1316,7 +1350,28 @@ function GroupHeader({
             </Select>
           </RowField>
         </>
-      ) : (
+      )}
+      {g.kind === 'emom' && (
+        <RowField label="Every">
+          <Select
+            compact
+            className="w-24"
+            aria-label="Every"
+            value={g.workSeconds ?? 60}
+            disabled={disabled}
+            onChange={(e) => onChange({ workSeconds: Number(e.target.value) })}
+          >
+            {EMOM_INTERVALS.map((s) => (
+              <option key={s} value={s}>
+                {formatDuration(s)}
+              </option>
+            ))}
+          </Select>
+        </RowField>
+      )}
+      {g.kind === 'amrap' && capSelect('Time', false)}
+      {g.kind === 'for_time' && capSelect('Time cap', true)}
+      {(g.kind === 'superset' || g.kind === 'circuit') && (
         <RowField label="Rest after round">
           <Select
             compact
@@ -1416,8 +1471,9 @@ function ExercisePicker({
 
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase()
+    // Shared exercises this business hid stay out of the picker (workouts using one still show it).
     const found = (exercises.data ?? []).filter(
-      (e) => (!group || e.muscleGroup === group) && matchesExercise(e, q),
+      (e) => !e.hidden && (!group || e.muscleGroup === group) && matchesExercise(e, q),
     )
     // Name matches first, then ones found by their search words.
     return q

@@ -36,7 +36,11 @@ import { clientNames, copyWorkoutForClient, workoutCopyValues } from './workouts
 type ProgramRow = typeof programs.$inferSelect
 type ProgramInputParsed = ReturnType<typeof programInput.parse>
 
-function toSummary(r: ProgramRow, workoutDays: number, names: Map<number, string>): ProgramSummary {
+function toSummary(
+  r: ProgramRow,
+  workoutDays: number,
+  names: Map<number, { name: string; coachId: number | null }>,
+): ProgramSummary {
   return {
     id: r.id,
     name: r.name,
@@ -44,7 +48,8 @@ function toSummary(r: ProgramRow, workoutDays: number, names: Map<number, string
     durationWeeks: r.durationWeeks,
     createdBy: r.createdBy,
     clientId: r.clientId,
-    clientName: r.clientId !== null ? (names.get(r.clientId) ?? null) : null,
+    clientName: r.clientId !== null ? (names.get(r.clientId)?.name ?? null) : null,
+    clientCoachId: r.clientId !== null ? (names.get(r.clientId)?.coachId ?? null) : null,
     sourceProgramId: r.sourceProgramId,
     workoutDays,
     archived: r.archivedAt !== null,

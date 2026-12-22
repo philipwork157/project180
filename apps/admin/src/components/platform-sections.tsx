@@ -23,6 +23,7 @@ import {
   isBusinessAdmin,
   isMember,
   MAX_CLAUDE_LIMIT,
+  MAX_CLAUDE_MONTHLY_CAP_USD,
   type PlatformCoach,
   ROLE_LABELS,
   type StarterLibrary as StarterLibraryData,
@@ -30,7 +31,15 @@ import {
 } from '@project180/shared'
 import { Button, Card, Chip, cn, Field, Input, Select, StatCard, toast } from '@project180/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Camera, CheckCircle2, CircleAlert, Dumbbell, KeyRound, ListChecks } from 'lucide-react'
+import {
+  Camera,
+  CheckCircle2,
+  CircleAlert,
+  Dumbbell,
+  KeyRound,
+  ListChecks,
+  Sparkles,
+} from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Segmented } from './controls'
 import { EmailSettings } from './email-settings'
@@ -39,6 +48,7 @@ const FEATURE_ICONS: Record<ClaudeFeature, ReactNode> = {
   food_photo: <Camera aria-hidden />,
   workout_builder: <ListChecks aria-hidden />,
   program_builder: <Dumbbell aria-hidden />,
+  exercise_builder: <Sparkles aria-hidden />,
 }
 
 const label = 'font-extrabold text-[11px] text-ink-muted uppercase tracking-[0.08em]'
@@ -343,8 +353,8 @@ export function ClaudeFeatures() {
       <div className="flex flex-col gap-1">
         <h2 className="font-bold text-[17px]">Claude</h2>
         <p className="text-[14px] text-ink-muted">
-          Switch each feature off for everyone, pick its model, and set the most anyone can use a
-          day. The limit holds for owners too.
+          Set a monthly limit for everything, switch each feature off for everyone, pick its model,
+          and set the most anyone can use a day. The limits hold for owners too.
         </p>
       </div>
       {claude.data && !claude.data.configured && (
@@ -353,6 +363,7 @@ export function ClaudeFeatures() {
           This site has no Claude API key (ANTHROPIC_API_KEY), so none of these run yet.
         </p>
       )}
+      {claude.data && <SpendCap config={claude.data} />}
       {claude.isError ? (
         <p className="rounded-md bg-surface-raised p-4 text-[14px] text-ink-muted">
           Couldn’t load the Claude settings. Try again.
@@ -371,6 +382,105 @@ export function ClaudeFeatures() {
         </div>
       )}
     </Card>
+  )
+}
+
+/**
+ * The ceiling for the whole platform: once this month's Claude spend reaches it, every feature
+ * pauses for everyone until the 1st. 0 means no ceiling.
+ */
+export function SpendCap({ config }: { config: ClaudeConfig }) {
+  const queryClient = useQueryClient()
+  const [value, setValue] = useState(String(config.monthlyCapUsd))
+  const save = useMutation({
+    mutationFn: (monthlyCapUsd: number) =>
+      api<{ claude: ClaudeConfig }>('/platform/claude/cap', {
+        method: 'PUT',
+        body: { monthlyCapUsd },
+      }),
+    onSuccess: ({ claude }) => {
+      queryClient.setQueryData(platformClaudeQuery.queryKey, claude)
+      toast({
+        title: claude.monthlyCapUsd
+          ? `Claude pauses at $${claude.monthlyCapUsd} a month`
+          : 'No monthly limit on Claude',
+      })
+    },
+    onError: (err) =>
+      toast({
+        tone: 'error',
+        title: 'Couldn’t save it',
+        description: err instanceof ApiError ? err.message : undefined,
+      }),
+  })
+  const n = Number(value)
+  const valid = value !== '' && Number.isInteger(n) && n >= 0 && n <= MAX_CLAUDE_MONTHLY_CAP_USD
+  const cap = config.monthlyCapUsd * 1_000_000
+  const share = cap > 0 ? Math.min(1, config.spentThisMonthMicros / cap) : 0
+  const paused = cap > 0 && config.spentThisMonthMicros >= cap
+  return (
+    <section
+      aria-label="Monthly spend limit"
+      className="flex flex-col gap-4 rounded-md bg-surface-raised p-4 md:flex-row md:items-end md:gap-6"
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-bold text-[15px]">Monthly spend limit</h3>
+          <p className="tabular font-semibold text-[14px] text-ink-muted">
+            <span className="font-bold text-ink">{formatUsd(config.spentThisMonthMicros)}</span>
+            {cap > 0 ? ` of ${formatUsd(cap)} this month` : ' this month, no limit'}
+          </p>
+        </div>
+        {cap > 0 && (
+          <div className="h-2 w-full overflow-hidden rounded-pill bg-surface">
+            <div
+              className={cn('h-full rounded-pill', paused ? 'bg-clay' : 'bg-steel')}
+              style={{ width: `${share * 100}%` }}
+            />
+          </div>
+        )}
+        <p
+          className={cn('text-[13px]', paused ? 'font-semibold text-clay-text' : 'text-ink-muted')}
+        >
+          {paused
+            ? 'Reached: every Claude feature is paused until the 1st, or until you raise it.'
+            : 'When this month’s spend reaches it, every Claude feature pauses until the 1st.'}
+        </p>
+      </div>
+      <form
+        className="flex items-end gap-2 md:w-72"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (valid && n !== config.monthlyCapUsd) save.mutate(n)
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          <Field
+            label="Limit in US dollars"
+            hint="0 for no limit"
+            error={value !== '' && !valid ? `0 to ${MAX_CLAUDE_MONTHLY_CAP_USD}` : undefined}
+          >
+            {(id) => (
+              <Input
+                id={id}
+                inputMode="numeric"
+                value={value}
+                onChange={(e) => setValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              />
+            )}
+          </Field>
+        </div>
+        <Button
+          type="submit"
+          variant="secondary"
+          className="mb-6 shrink-0"
+          disabled={!valid || n === config.monthlyCapUsd}
+          loading={save.isPending}
+        >
+          Save
+        </Button>
+      </form>
+    </section>
   )
 }
 
@@ -516,8 +626,9 @@ export function FeatureTile({
 }
 
 /**
- * The starter library: the business whose exercises, recipes and programs people without a coach
- * use, and that every new coach business gets a copy of (exercises and recipes).
+ * The starter library: its exercises are the shared library every business reads live; people
+ * without a coach also use its recipes and programs, and new coach businesses get a copy of its
+ * recipes and workouts.
  */
 export function StarterLibrary() {
   const queryClient = useQueryClient()
@@ -534,7 +645,7 @@ export function StarterLibrary() {
       toast({
         title: picked ? `Starter library: ${picked.name}` : 'No starter library',
         description: picked
-          ? 'People without a coach and new coach businesses start from it.'
+          ? 'Its exercises are now the shared library for every business.'
           : undefined,
       })
     },
@@ -552,9 +663,9 @@ export function StarterLibrary() {
       <div className="flex flex-col gap-1">
         <h2 className="font-bold text-[17px]">Starter library</h2>
         <p className="text-[14px] text-ink-muted">
-          The business whose exercises, recipes and programs people without a coach use. Every new
-          coach who signs up gets their own copy of its exercises and recipes. Build it like any
-          business: sign in to the dashboard as one of its coaches.
+          Its exercises are the shared library every business uses: change them under Shared
+          exercises and everyone sees it at once. People without a coach also use its recipes and
+          programs, and every new coach who signs up gets a copy of its recipes and workouts.
         </p>
       </div>
       {!data ? (

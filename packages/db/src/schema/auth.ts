@@ -53,6 +53,11 @@ export const users = sqliteTable(
     waterGoalMl: integer('water_goal_ml'),
     // How many steps to walk a day; set by their coach or themselves. Null = no goal.
     stepGoal: integer('step_goal'),
+    // Their coach set the water / step goal: while they have that coach, only staff change it.
+    waterGoalByCoach: integer('water_goal_by_coach', { mode: 'boolean' }).notNull().default(false),
+    stepGoalByCoach: integer('step_goal_by_coach', { mode: 'boolean' }).notNull().default(false),
+    // The 17:00 push when today's goals aren't all done. On unless they turn it off in Profile.
+    goalReminders: integer('goal_reminders', { mode: 'boolean' }).notNull().default(true),
     // An evening push to log food when little is logged (they turn it on in Profile).
     foodReminders: integer('food_reminders', { mode: 'boolean' }).notNull().default(false),
     // When they accepted the terms and privacy policy at sign-up (null: added by a coach).

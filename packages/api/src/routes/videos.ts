@@ -9,6 +9,7 @@ import {
 } from '@project180/db'
 import {
   exerciseVideoSearchUrl,
+  isPlatformAdmin,
   isStaff,
   type Me,
   type VideoResult,
@@ -19,7 +20,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../env'
 import { notFound } from '../errors'
-import { inMyBusiness } from '../library'
+import { exerciseScope } from '../library'
 import { requireUser } from '../middleware'
 
 /** Results are shared by everyone and kept this long; a search costs 1% of the daily free quota. */
@@ -56,11 +57,11 @@ const decodeHtml = (s: string) =>
  * can walk through every id and use up the day's YouTube searches.
  */
 async function mayWatch(db: Db, user: Me, exerciseId: number) {
-  if (isStaff(user.role)) {
+  if (isStaff(user.role) || isPlatformAdmin(user.role)) {
     const [row] = await db
       .select({ id: exercises.id })
       .from(exercises)
-      .where(and(eq(exercises.id, exerciseId), inMyBusiness(exercises.businessId, user)))
+      .where(and(eq(exercises.id, exerciseId), exerciseScope(exercises.businessId, user)))
     return Boolean(row)
   }
   const [[inProgram], [inSession]] = await Promise.all([

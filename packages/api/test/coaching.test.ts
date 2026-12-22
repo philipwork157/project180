@@ -647,7 +647,7 @@ describe('programs and workouts stay private', () => {
     expect((await call(`/workouts/${workout.id}`, { cookie: owner })).status).toBe(200)
   })
 
-  it("an owner never sees or changes another coach's client's program and workouts", async () => {
+  it("an owner sees another coach's client's program and workouts, but never changes them", async () => {
     const { owner, coach, byEmail } = await team()
     const sam = await byEmail(CLIENT.email)
     const kim = await byEmail(COACH.email)
@@ -663,21 +663,25 @@ describe('programs and workouts stay private', () => {
     expect(plan.status).toBe(200)
     const copyWorkout = plan.data.progress.plan.days.find((d: Json) => d.workoutId).workoutId
 
-    // Kim (their coach) sees it all; the owner sees none of it.
+    // Kim (their coach) and the owner see Sam's program, workouts and progress...
     for (const path of [
-      `/programs/${program.id}`,
       `/programs/${copyId}`,
-      `/workouts/${workout.id}`,
       `/workouts/${copyWorkout}`,
       `/workouts?clientId=${sam.id}`,
       `/admin/users/${sam.id}/progress`,
       `/admin/users/${sam.id}/stats`,
+      `/admin/users/${sam.id}/check-ins`,
     ]) {
+      expect((await call(path, { cookie: coach })).status, path).toBe(200)
+      expect((await call(path, { cookie: owner })).status, path).toBe(200)
+    }
+    // ...but never Kim's own library.
+    for (const path of [`/programs/${program.id}`, `/workouts/${workout.id}`]) {
       expect((await call(path, { cookie: coach })).status, path).toBe(200)
       expect((await call(path, { cookie: owner })).status, path).toBe(404)
     }
     const theirs = (await call<Json>('/enrollments', { cookie: owner })).data.enrollments
-    expect(theirs.map((e: Json) => e.userId)).not.toContain(sam.id)
+    expect(theirs.map((e: Json) => e.userId)).toContain(sam.id)
     const ownerList = (await call<Json>('/programs', { cookie: owner })).data.programs
     expect(ownerList.map((p: Json) => p.id)).not.toContain(copyId)
 
@@ -706,7 +710,11 @@ describe('programs and workouts stay private', () => {
       cookie: owner,
       body: { name: 'Changed', durationWeeks: 1, days: [] },
     })
-    expect(edit.status).toBe(404)
+    expect([403, 404]).toContain(edit.status)
+    expect(
+      (await call(`/admin/users/${sam.id}/check-ins/next`, { method: 'DELETE', cookie: owner }))
+        .status,
+    ).toBe(404)
     // ...and can't hand a new client of Kim's a program either: Kim does that.
     const added = await call('/admin/users', {
       method: 'POST',

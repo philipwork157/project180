@@ -8,7 +8,15 @@ import {
   TRACKING_TYPES,
   WORKOUT_SECTIONS,
 } from '@project180/shared'
-import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import {
+  index,
+  integer,
+  primaryKey,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core'
 import { users } from './auth'
 import { businesses } from './businesses'
 import { createdAt, id, timestamp, updatedAt } from './columns'
@@ -36,7 +44,8 @@ export const exercises = sqliteTable(
     videoUrl: text('video_url'),
     imageKey: text('image_key'),
     createdBy: createdBy(),
-    // Each business has its own exercise library; only its staff and clients see these rows.
+    // The starter business's rows are the shared library every business reads; any other
+    // business's rows are its own private exercises (only its staff and clients see them).
     businessId: integer('business_id').references(() => businesses.id),
     archivedAt: timestamp('archived_at'),
     createdAt: createdAt(),
@@ -45,6 +54,27 @@ export const exercises = sqliteTable(
   (t) => [
     index('exercises_created_by_idx').on(t.createdBy),
     index('exercises_business_name_idx').on(t.businessId, t.name),
+  ],
+)
+
+/**
+ * Shared-library exercises a business has hidden from its lists and pickers. Workouts that
+ * already use one keep working; the business can show it again.
+ */
+export const exerciseHides = sqliteTable(
+  'exercise_hides',
+  {
+    businessId: integer('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'cascade' }),
+    exerciseId: integer('exercise_id')
+      .notNull()
+      .references(() => exercises.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.exerciseId] }),
+    index('exercise_hides_exercise_idx').on(t.exerciseId),
   ],
 )
 

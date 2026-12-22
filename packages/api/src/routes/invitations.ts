@@ -246,8 +246,16 @@ export const adminInvitationRoutes = new Hono<AppEnv>()
       .from(users)
       .where(eq(users.email, input.email))
     if (person && person.businessId === me.businessId) conflict('They’re already in your business.')
+    // Someone who already has a coach (in any business): answer exactly like a sent invitation
+    // and send nothing, so nobody can learn who trains with another coach.
     if (person && !onTheirOwn(person))
-      conflict('That person can’t be invited: they already have a coach.')
+      return c.json(
+        {
+          invitations: await listInvitations(db, me),
+          ...(isLocalSite(c.env) ? { link: null } : {}),
+        },
+        201,
+      )
     const { link } = await createInvitation(c.env, db, me, {
       name: input.name,
       email: input.email,
@@ -320,7 +328,17 @@ async function freshLink(c: Context<AppEnv, '/:id/resend' | '/:id/link'>, email:
     conflict('This invitation can only be sent by email.')
   if (!(await takeAttempt(db, `invite:${me.id}`, INVITES_PER_HOUR, HOUR)))
     throw new HTTPException(429, { message: 'That’s a lot of invitations. Try again later.' })
-  const [found] = await db.select({ id: users.id }).from(users).where(eq(users.email, invite.email))
+  const [found] = await db
+    .select({ role: users.role, businessId: users.businessId, coachId: users.coachId })
+    .from(users)
+    .where(eq(users.email, invite.email))
+  // Someone who has a coach or a business now can't accept a plain invitation: answer exactly as
+  // if it went, and send nothing, so nobody learns who trains with another coach.
+  if (found && !prepared && !onTheirOwn(found))
+    return c.json({
+      invitations: await listInvitations(db, me),
+      ...(isLocalSite(c.env) ? { link: null } : {}),
+    })
   const link = await sendInvite(
     c.env,
     db,

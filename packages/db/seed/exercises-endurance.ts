@@ -197,14 +197,14 @@ export const ENDURANCE_EXERCISES: ExerciseSeed[] = [
     'Sled Pull',
     'full_body',
     'other',
-    'distance_time',
+    'weight_distance',
     'Rope hand over hand, sit back low, walk backwards to the line between pulls.',
   ],
   [
     'Sandbag Lunges',
     'legs',
     'other',
-    'distance_time',
+    'weight_distance',
     'Bag across the back of the shoulders, back knee kisses the floor every step.',
   ],
   [

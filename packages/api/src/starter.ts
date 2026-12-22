@@ -1,6 +1,7 @@
-// The starter library: one business the platform admin picks (app_settings). People using the
-// app without a coach read its exercises, recipes and programs; every new coach business gets
-// its own copy of its exercises and recipes to start from.
+// The starter library: one business the platform admin picks (app_settings). Its exercises are
+// the shared library every business reads live (library.ts, exerciseScope). People using the
+// app without a coach also read its recipes and programs; every new coach business gets its own
+// copy of its recipes and library workouts to start from.
 import { appSettings, type Db, programDays, programs, users } from '@project180/db'
 import type { StarterProgram } from '@project180/shared'
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
@@ -34,22 +35,18 @@ export async function setStarterBusiness(db: Db, businessId: number | null, user
 }
 
 /**
- * Gives a new business its own copy of the starter library: exercises, recipes and library
- * workouts (with their rows and groups, pointing at the copied exercises). One batch of a fixed
- * number of statements, however many rows. Stock photos come along; a coach's uploaded photos
- * don't, because removing one would remove it for every business that shared the file.
- * Programs aren't copied: they stay the starter programs for people on their own.
+ * Gives a new business its own copy of the starter recipes and library workouts (with their
+ * rows and groups). Exercises aren't copied: the workouts point at the shared exercises, which
+ * every business reads live. One batch of a fixed number of statements, however many rows.
+ * Stock recipe photos come along; uploaded ones don't, because removing one would remove it for
+ * every business that shared the file. Programs aren't copied: they stay the starter programs
+ * for people on their own.
  */
 export async function copyStarterLibrary(db: Db, businessId: number, ownerId: number) {
   const starter = await starterBusinessId(db)
   if (starter === null || starter === businessId) return
   const now = Date.now()
   await runSqlBatch(db, [
-    sql`insert into exercises (name, muscle_group, category, equipment, tracking_type, instructions, keywords, video_url, image_key, created_by, business_id, created_at, updated_at)
-      select name, muscle_group, category, equipment, tracking_type, instructions, keywords, video_url,
-        case when image_key like 'uploads/%' then null else image_key end,
-        ${ownerId}, ${businessId}, ${now}, ${now}
-      from exercises where business_id = ${starter} and archived_at is null`,
     sql`insert into recipes (title, summary, meal, category, servings, prep_minutes, cook_minutes, kcal, protein_g, carbs_g, fat_g, ingredients, steps, tips, source_name, source_url, image_key, created_by, business_id, created_at, updated_at)
       select title, summary, meal, category, servings, prep_minutes, cook_minutes, kcal, protein_g, carbs_g, fat_g, ingredients, steps, tips, source_name, source_url,
         case when image_key like 'uploads/%' then null else image_key end,
@@ -68,17 +65,13 @@ export async function copyStarterLibrary(db: Db, businessId: number, ownerId: nu
       join workouts nw on nw.source_workout_id = g.workout_id
         and nw.created_by = ${ownerId} and nw.created_at = ${now} and nw.client_id is null`,
     sql`insert into workout_exercises (workout_id, exercise_id, position, target_sets, target_reps_min, target_reps_max, target_reps_per_set, bodyweight, target_seconds, rest_seconds, section, target_distance_m, target_pace_seconds, target_hr_zone, target_power_pct, target_cadence, target_rpe, target_elevation_m, superset_group, notes)
-      select nw.id,
-        (select min(ne.id) from exercises ne where ne.business_id = ${businessId} and ne.name = oe.name),
-        we.position, we.target_sets, we.target_reps_min, we.target_reps_max, we.target_reps_per_set,
+      select nw.id, we.exercise_id, we.position, we.target_sets, we.target_reps_min, we.target_reps_max, we.target_reps_per_set,
         we.bodyweight, we.target_seconds, we.rest_seconds, we.section, we.target_distance_m,
         we.target_pace_seconds, we.target_hr_zone, we.target_power_pct, we.target_cadence,
         we.target_rpe, we.target_elevation_m, we.superset_group, we.notes
       from workout_exercises we
       join workouts nw on nw.source_workout_id = we.workout_id
-        and nw.created_by = ${ownerId} and nw.created_at = ${now} and nw.client_id is null
-      join exercises oe on oe.id = we.exercise_id
-      where exists (select 1 from exercises ne where ne.business_id = ${businessId} and ne.name = oe.name)`,
+        and nw.created_by = ${ownerId} and nw.created_at = ${now} and nw.client_id is null`,
     sql`update workouts set source_workout_id = null
       where created_by = ${ownerId} and created_at = ${now} and client_id is null`,
   ])

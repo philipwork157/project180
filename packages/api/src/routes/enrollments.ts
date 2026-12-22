@@ -151,7 +151,7 @@ export const enrollmentRoutes = new Hono<AppEnv>()
   .post('/', async (c) => {
     const { user, db } = c.var
     const input = await parseBody(c.req.raw, assignInput)
-    await coachedPerson(db, user, input.userId)
+    await coachedPerson(db, user, input.userId, { change: true })
     const row = await assignProgram(
       db,
       user,
@@ -193,7 +193,7 @@ export const enrollmentRoutes = new Hono<AppEnv>()
     const id = parseId(c.req.param('id'))
     const [row] = await db.select().from(enrollments).where(eq(enrollments.id, id))
     if (!row) notFound('Enrollment not found')
-    await coachedPerson(db, user, row.userId)
+    await coachedPerson(db, user, row.userId, { change: true })
     await db.update(enrollments).set({ status: 'cancelled' }).where(eq(enrollments.id, id))
     return c.body(null, 204)
   })

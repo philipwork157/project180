@@ -1,6 +1,7 @@
 // Quick workout: someone builds their own workout in the app and starts it straight away.
 // These helpers keep the builder's targets sensible and name the result.
 import { type GroupKind, MUSCLE_GROUP_LABELS, type MuscleGroup, type TrackingType } from './enums'
+import { groupSeconds, switchGroupKind, tidyGroup } from './group-formats'
 import type { WorkoutExerciseItem, WorkoutGroup } from './types'
 import type { WorkoutExerciseInput, WorkoutGroupInput } from './validators'
 
@@ -40,6 +41,8 @@ export function newQuickTarget(
         : { exerciseId, targetSets: 3, targetSeconds: 30, restSeconds: 45 }
     case 'distance_time':
       return { exerciseId, targetSets: 1, targetSeconds: 20 * 60, restSeconds: 60 }
+    case 'weight_distance':
+      return { exerciseId, targetSets: 4, targetDistanceM: 25, restSeconds: 90 }
     case 'reps':
       return { exerciseId, targetSets: 3, targetRepsMin: 12, targetRepsMax: 12, restSeconds: 60 }
     default:
@@ -144,13 +147,15 @@ export function estimateQuickMinutes(
     if (counted.has(g.groupNumber)) continue
     counted.add(g.groupNumber)
     const members = targets.filter((x) => x.supersetGroup === g.groupNumber)
-    const interval = g.kind === 'interval'
-    const work = members.reduce(
-      (a, x) => a + (interval ? (g.workSeconds ?? 20) : (x.targetSeconds ?? 40)),
-      0,
+    seconds += groupSeconds(
+      {
+        kind: g.kind ?? 'superset',
+        rounds: g.rounds ?? 3,
+        workSeconds: g.workSeconds ?? null,
+        restSeconds: g.restSeconds ?? null,
+      },
+      members.map((x) => x.targetSeconds ?? 40),
     )
-    const rest = interval ? members.length * (g.restSeconds ?? 10) : (g.restSeconds ?? 90)
-    seconds += (g.rounds ?? 3) * (work + rest)
   }
   return Math.max(1, Math.round(seconds / 60))
 }
@@ -306,23 +311,10 @@ export function updateQuickGroup<T extends QuickRowLike>(
 ): QuickState<T> {
   const g = s.groups[n]
   if (!g) return s
-  const next: QuickGroup = { ...g, ...patch }
-  // Switching to intervals: short rests (Tabata is 20 s on, 10 s off) and more rounds.
-  if (patch.kind === 'interval' && g.kind !== 'interval') {
-    next.workSeconds = patch.workSeconds ?? g.workSeconds ?? 20
-    next.restSeconds = patch.restSeconds ?? ((g.restSeconds ?? 0) <= 60 ? g.restSeconds : 10)
-    next.rounds = patch.rounds ?? Math.max(g.rounds, 8)
-  }
-  if (patch.kind && patch.kind !== 'interval' && g.kind === 'interval')
-    next.restSeconds = patch.restSeconds ?? 90
+  const switched = patch.kind && patch.kind !== g.kind ? switchGroupKind(g, patch.kind) : g
+  const { kind: _kind, ...rest } = patch
+  const next: QuickGroup = tidyGroup({ ...switched, ...rest })
   next.rounds = clamp(next.rounds, 1, QUICK_MAX_SETS)
-  if (next.kind === 'interval') {
-    next.workSeconds = clamp(next.workSeconds ?? 20, 5, 3600)
-    next.restSeconds = clamp(next.restSeconds ?? 10, 0, 3600)
-  } else {
-    next.workSeconds = null
-    next.restSeconds = clamp(next.restSeconds ?? 90, 0, 3600)
-  }
   return { ...s, groups: { ...s.groups, [n]: next } }
 }
 
@@ -355,8 +347,8 @@ export function quickPayload<T extends QuickRowLike>(
       groupNumber: Number(n),
       kind: g.kind,
       rounds: g.rounds,
-      workSeconds: g.kind === 'interval' ? (g.workSeconds ?? 20) : null,
-      restSeconds: g.restSeconds,
+      workSeconds: tidyGroup(g).workSeconds,
+      restSeconds: tidyGroup(g).restSeconds,
     })),
   }
 }

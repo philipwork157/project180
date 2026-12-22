@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Check, Sparkles } from 'lucide-react'
 import { useState } from 'react'
+import { MissingExercises } from './exercise-builder'
 
 const EXAMPLES = [
   '45 min upper body, dumbbells only, beginner',
@@ -43,7 +44,7 @@ export function BuildWithClaude() {
         open={open}
         onClose={() => setOpen(false)}
         title="Build with Claude"
-        description="Describe the workout. Claude builds a new one from your exercise library; you check and change it in the editor."
+        description="Describe the workout. Claude builds a new one from your exercise library; you check and change it in the editor. Nothing you already have changes."
       >
         {open && <BuilderForm onClose={() => setOpen(false)} />}
       </Drawer>
@@ -193,15 +194,10 @@ function BuildResult({
           </li>
         ))}
       </ol>
-      {result.missing.length > 0 && (
-        <div className="flex flex-col gap-1 rounded-md bg-sand/20 p-4 text-[14px]">
-          <p className="font-bold text-sand-text">Not in your library</p>
-          <p>
-            Claude would also have used: {result.missing.join(', ')}. Nothing was added; add them
-            under Exercises if you want them, then swap them in.
-          </p>
-        </div>
-      )}
+      <MissingExercises
+        missing={result.missing}
+        swapHint="They’re in your library now: open the workout to swap them in."
+      />
       {result.note && <p className="text-[14px] text-ink-muted">{result.note}</p>}
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Button variant="ghost" onClick={onAgain}>

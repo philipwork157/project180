@@ -87,6 +87,7 @@ const platformSections: Array<{ title?: string; items: NavItem[] }> = [
     items: [
       { to: '/platform', label: 'Overview', icon: Gauge, exact: true },
       { to: '/platform/businesses', label: 'Businesses', icon: Building2 },
+      { to: '/platform/exercises', label: 'Shared exercises', icon: Dumbbell },
     ],
   },
   {

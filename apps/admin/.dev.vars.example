@@ -1,8 +1,8 @@
 # Copy to .dev.vars for local dev. Generate a secret with: openssl rand -base64 32
 BETTER_AUTH_SECRET=replace-me-with-a-long-random-string
-BETTER_AUTH_URL=http://localhost:5174
+BETTER_AUTH_URL=http://localhost:4181
 # Links in emails point here
-APP_URL=http://localhost:5173
+APP_URL=http://localhost:4180
 # Email: without AWS keys, emails are only printed in the terminal.
 # AWS_ACCESS_KEY_ID=
 # AWS_SECRET_ACCESS_KEY=
@@ -14,3 +14,6 @@ EMAIL_REDIRECT_TO=philipwork157@gmail.com
 # VAPID_PUBLIC_KEY=
 # VAPID_PRIVATE_KEY=
 # VAPID_SUBJECT=mailto:hello@project180.co.za
+
+# Claude API key (console.anthropic.com), the same one as apps/app. The admin uses it to show Claude as set up.
+ANTHROPIC_API_KEY=

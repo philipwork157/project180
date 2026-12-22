@@ -82,6 +82,21 @@ WHERE ${hasAdmin} AND NOT EXISTS (SELECT 1 FROM exercises WHERE lower(name) = lo
   }
 }
 
+// Hyrox stations moved to weight + distance (kg and metres): bring older copies along, but
+// only ones still tracked the old way (one an owner changed by hand stays as it is).
+const RETRACKED: Array<[string, string, string]> = [
+  ['Sled Push', 'distance_time', 'weight_distance'],
+  ['Sled Pull', 'distance_time', 'weight_distance'],
+  ['Sandbag Lunges', 'distance_time', 'weight_distance'],
+  ["Farmer's Carry", 'time', 'weight_distance'],
+  ['Wall Ball', 'reps', 'weight_reps'],
+]
+for (const [name, from, to] of RETRACKED) {
+  sql.push(
+    `UPDATE exercises SET tracking_type = ${q(to)} WHERE lower(name) = lower(${q(name)}) AND tracking_type = ${q(from)} AND ${inBusiness};`,
+  )
+}
+
 // Photos (public domain, matched by hand): fill exercises that don't have one yet.
 for (const [name, id] of Object.entries(EXERCISE_IMAGES)) {
   if (!names.has(name.toLowerCase())) throw new Error(`Photo for unknown exercise "${name}"`)

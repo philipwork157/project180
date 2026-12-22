@@ -1,7 +1,8 @@
 // Daily habits. meHabitRoutes is mounted inside meRoutes (/me/habits) and adminHabitRoutes inside
 // adminUserRoutes (/admin/users/:id/habits…), so each runs behind its parent's sign-in checks.
-// The list belongs to the coach when the person has one; people on their own keep their own.
-// Water and steps aren't stored here: their goals live on users, "done" comes from the logs.
+// A coach's habits and goals are theirs: the client ticks them off but can't change them. Anyone
+// can add habits of their own next to them. Water and steps aren't stored here: their goals live
+// on users (goals.ts), "done" comes from the logs.
 import {
   activityLogs,
   type Db,
@@ -28,6 +29,7 @@ import {
   waterTickInput,
 } from '@project180/shared'
 import { and, asc, count, eq, gte, lte, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
@@ -35,6 +37,7 @@ import { managedPerson } from '../access'
 import { weightOn } from '../burn'
 import type { AppEnv } from '../env'
 import { conflict, forbidden, notFound, parseBody, parseId, parseQuery } from '../errors'
+import { saveGoal } from '../goals'
 
 /** The coach's card shows the last week. */
 const WEEK_DAYS = 7
@@ -50,6 +53,7 @@ const habitColumns = {
   activityKind: habits.activityKind,
   minutes: habits.minutes,
   days: habits.days,
+  createdBy: habits.createdBy,
   createdAt: habits.createdAt,
 }
 
@@ -59,19 +63,29 @@ async function loadHabits(db: Db, who: Who): Promise<Habit[]> {
     .from(habits)
     .where(eq(habits.userId, who.id))
     .orderBy(asc(habits.id))
-  return rows.map(({ createdAt, ...h }) => ({ ...h, since: todayIn(who.timezone, createdAt) }))
+  return rows.map(({ createdAt, createdBy, ...h }) => ({
+    ...h,
+    since: todayIn(who.timezone, createdAt),
+    byCoach: createdBy !== who.id,
+  }))
 }
 
 /** One person's habits for a day: goals, what they logged and what they ticked. */
 export async function loadHabitDay(db: Db, who: Who, date: string): Promise<HabitDay> {
+  const coach = alias(users, 'habit_coach')
   const [[account], [water], [steps], list, ticks] = await Promise.all([
     db
       .select({
         waterGoalMl: users.waterGoalMl,
+        waterGoalByCoach: users.waterGoalByCoach,
         stepGoal: users.stepGoal,
+        stepGoalByCoach: users.stepGoalByCoach,
+        reminders: users.goalReminders,
         coachId: users.coachId,
+        coachName: coach.name,
       })
       .from(users)
+      .leftJoin(coach, eq(coach.id, users.coachId))
       .where(eq(users.id, who.id)),
     db
       .select({
@@ -92,6 +106,7 @@ export async function loadHabitDay(db: Db, who: Who, date: string): Promise<Habi
       .leftJoin(activityLogs, eq(activityLogs.id, habitTicks.activityLogId))
       .where(and(eq(habits.userId, who.id), eq(habitTicks.date, date))),
   ])
+  const coached = (account?.coachId ?? null) !== null
   return {
     date,
     waterGoalMl: account?.waterGoalMl ?? null,
@@ -102,7 +117,10 @@ export async function loadHabitDay(db: Db, who: Who, date: string): Promise<Habi
     stepsFilled: steps?.filled ?? false,
     habits: list,
     ticks: ticks.map((t) => ({ habitId: t.habitId, minutes: t.minutes ?? null })),
-    canEdit: (account?.coachId ?? null) === null,
+    coachName: coached ? (account?.coachName ?? null) : null,
+    waterGoalLocked: coached && (account?.waterGoalByCoach ?? false),
+    stepGoalLocked: coached && (account?.stepGoalByCoach ?? false),
+    reminders: account?.reminders ?? true,
   }
 }
 
@@ -199,14 +217,15 @@ async function removeHabit(db: Db, userId: number, habitId: number) {
   if (!row) notFound('Habit not found')
 }
 
-async function saveStepGoal(db: Db, userId: number, steps: number | null) {
-  await db.update(users).set({ stepGoal: steps }).where(eq(users.id, userId))
-}
-
-/** With a coach, the coach keeps the list (they can still tick it off, of course). */
-async function assertOwnList(db: Db, userId: number) {
-  const [row] = await db.select({ coachId: users.coachId }).from(users).where(eq(users.id, userId))
-  if (row?.coachId != null) forbidden('Your coach sets your habits.')
+/** A habit their coach added stays as the coach set it (they can still tick it off, of course). */
+async function assertOwnHabit(db: Db, userId: number, habitId: number) {
+  const [row] = await db
+    .select({ createdBy: habits.createdBy, coachId: users.coachId })
+    .from(habits)
+    .innerJoin(users, eq(users.id, habits.userId))
+    .where(and(eq(habits.id, habitId), eq(habits.userId, userId)))
+  if (!row) notFound('Habit not found')
+  if (row.coachId !== null && row.createdBy !== userId) forbidden('Your coach set this habit.')
 }
 
 function notInFuture(date: string, timezone: string) {
@@ -238,16 +257,22 @@ export const meHabitRoutes = new Hono<AppEnv>()
   })
   .post('/', async (c) => {
     const { db, user } = c.var
-    await assertOwnList(db, user.id)
     await addHabit(db, user.id, user.id, await parseBody(c.req.raw, habitInput))
     return c.json({ day: await loadHabitDay(db, user, todayIn(user.timezone)) }, 201)
   })
-  /** Your own daily step goal (null clears it). Your coach can change it too, like water. */
+  /** Your own daily step goal (null clears it); refused while your coach's goal stands. */
   .put('/step-goal', async (c) => {
     const { db, user } = c.var
     const { steps } = await parseBody(c.req.raw, stepGoalInput)
-    await saveStepGoal(db, user.id, steps)
+    await saveGoal(db, user.id, 'steps', steps, false)
     return c.json({ steps })
+  })
+  /** The 17:00 reminder when today's goals aren't all done: on or off (Profile). */
+  .put('/reminders', async (c) => {
+    const { db, user } = c.var
+    const { on } = await parseBody(c.req.raw, z.object({ on: z.boolean() }))
+    await db.update(users).set({ goalReminders: on }).where(eq(users.id, user.id))
+    return c.json({ on })
   })
   /**
    * Ticked the water goal: tops the day up to it, as drinks marked as from the tick (no bigger
@@ -336,15 +361,16 @@ export const meHabitRoutes = new Hono<AppEnv>()
   })
   .put('/:habitId', async (c) => {
     const { db, user } = c.var
-    await assertOwnList(db, user.id)
     const id = parseId(c.req.param('habitId'))
+    await assertOwnHabit(db, user.id, id)
     await changeHabit(db, user.id, id, await parseBody(c.req.raw, habitInput))
     return c.json({ day: await loadHabitDay(db, user, todayIn(user.timezone)) })
   })
   .delete('/:habitId', async (c) => {
     const { db, user } = c.var
-    await assertOwnList(db, user.id)
-    await removeHabit(db, user.id, parseId(c.req.param('habitId')))
+    const id = parseId(c.req.param('habitId'))
+    await assertOwnHabit(db, user.id, id)
+    await removeHabit(db, user.id, id)
     return c.json({ day: await loadHabitDay(db, user, todayIn(user.timezone)) })
   })
   /**
@@ -439,7 +465,7 @@ export const adminHabitRoutes = new Hono<AppEnv>()
     const { db } = c.var
     const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
     const { steps } = await parseBody(c.req.raw, stepGoalInput)
-    await saveStepGoal(db, person.id, steps)
+    await saveGoal(db, person.id, 'steps', steps, person.id !== c.var.user.id)
     return c.json({ week: await loadHabitWeek(db, person) })
   })
   .put('/:id/habits/:habitId', async (c) => {

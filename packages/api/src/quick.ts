@@ -11,7 +11,7 @@ import {
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import { notFound } from './errors'
-import { inMyBusiness } from './library'
+import { exerciseScope } from './library'
 import { loadWorkoutExercises, loadWorkoutGroups } from './routes/workouts'
 
 /** How many of their own workouts the builder offers to start from. */
@@ -107,7 +107,7 @@ export async function assertExercisesActive(db: Db, user: Me, exerciseIds: numbe
       and(
         inArray(exercises.id, ids),
         isNull(exercises.archivedAt),
-        inMyBusiness(exercises.businessId, user),
+        exerciseScope(exercises.businessId, user),
       ),
     )
   if (found.length !== ids.length)

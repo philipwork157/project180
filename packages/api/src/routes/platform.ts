@@ -11,6 +11,8 @@ import {
   recipes,
   signInEvents,
   users,
+  workoutExercises,
+  workouts,
 } from '@project180/db'
 import {
   type AuditAction,
@@ -20,6 +22,7 @@ import {
   type ClaudeFeature,
   type ClaudeSpendRow,
   claudeFeatureUpdate,
+  claudeSpendCapInput,
   D1_LIMIT_BYTES,
   type DatabaseSummary,
   type ErrorSummary,
@@ -53,9 +56,9 @@ import { audit } from '../audit'
 import { inChunks } from '../batch'
 import { emailMode } from '../email'
 import type { AppEnv } from '../env'
-import { notFound, parseBody } from '../errors'
+import { conflict, notFound, parseBody } from '../errors'
 import { requirePlatform, requireUser } from '../middleware'
-import { claudeConfig, setClaudeFeature } from '../settings'
+import { claudeConfig, setClaudeFeature, setClaudeMonthlyCap } from '../settings'
 import { setStarterBusiness, starterBusinessId } from '../starter'
 import { signedInSql, staffRolesSql } from '../users'
 
@@ -110,6 +113,18 @@ export const platformRoutes = new Hono<AppEnv>()
       detail: Object.entries(input)
         .map(([k, v]) => `${k}: ${v}`)
         .join(', '),
+    })
+    return c.json({ claude: await claudeConfig(db, c.env) })
+  })
+  /** The monthly ceiling on Claude spend for the whole platform (0 = none). */
+  .put('/claude/cap', async (c) => {
+    const { db, user } = c.var
+    const { monthlyCapUsd } = await parseBody(c.req.raw, claudeSpendCapInput)
+    await setClaudeMonthlyCap(db, monthlyCapUsd, user.id)
+    await audit(db, {
+      action: 'platform.claude',
+      actor: user,
+      detail: monthlyCapUsd ? `monthly cap: ${monthlyCapUsd} USD` : 'monthly cap: none',
     })
     return c.json({ claude: await claudeConfig(db, c.env) })
   })
@@ -468,6 +483,33 @@ export const platformRoutes = new Hono<AppEnv>()
         .from(businesses)
         .where(eq(businesses.id, businessId))
       if (!found) notFound('Business not found')
+      // Its exercises become everyone's: never a real gym with clients.
+      const [client] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.businessId, businessId), eq(users.role, 'member')))
+        .limit(1)
+      if (client)
+        conflict(
+          'That business has clients. Pick a business that only holds the library, with no clients.',
+        )
+    }
+    // Other gyms' workouts and history point at the current one's exercises: switching away
+    // would take those exercises from them.
+    const current = await starterBusinessId(db)
+    if (current !== null && current !== businessId) {
+      const [used] = await db
+        .select({ id: workoutExercises.id })
+        .from(workoutExercises)
+        .innerJoin(exercises, eq(exercises.id, workoutExercises.exerciseId))
+        .innerJoin(workouts, eq(workouts.id, workoutExercises.workoutId))
+        .innerJoin(users, eq(users.id, workouts.createdBy))
+        .where(and(eq(exercises.businessId, current), ne(users.businessId, current)))
+        .limit(1)
+      if (used)
+        conflict(
+          'Other businesses already build with this shared library, so it can’t be switched.',
+        )
     }
     await setStarterBusiness(db, businessId, user.id)
     await audit(db, {

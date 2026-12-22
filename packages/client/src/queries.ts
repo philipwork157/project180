@@ -546,6 +546,13 @@ export const programBuilderQuery = queryOptions({
   queryFn: () => api<{ available: boolean }>('/program-builder'),
 })
 
+/** Is "Build with Claude" for exercises shown? (its own switch and daily limit). */
+export const exerciseBuilderQuery = queryOptions({
+  queryKey: ['admin', 'exercise-builder'],
+  queryFn: () => api<{ available: boolean }>('/exercise-builder'),
+  staleTime: 5 * 60_000,
+})
+
 /** Platform admin: every Claude feature's switch, model and hard daily limit. */
 export const platformClaudeQuery = queryOptions({
   queryKey: ['platform', 'claude'],

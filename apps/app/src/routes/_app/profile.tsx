@@ -15,6 +15,7 @@ import { useState } from 'react'
 import { checkInLine } from '../../components/check-in'
 import { DeleteAccount } from '../../components/delete-account'
 import { FoodReminderSetting } from '../../components/food-reminder-setting'
+import { GoalReminderSetting } from '../../components/goal-reminder-setting'
 import { DownloadMyData } from '../../components/my-data'
 import { ChangePassword, MyGoals } from '../../components/my-goals'
 import { HabitsSetting } from '../../components/my-habits'
@@ -81,10 +82,11 @@ function ProfilePage() {
       <MyGoals onOwn={onOwn} />
       {/* On your own you manage your body basics and calories; with a coach, they do. */}
       {onOwn && <MyPlanCard timezone={me.timezone} />}
-      {/* Without a coach you set your own daily habits; with one, the coach does. */}
-      {me.coachId === null && <HabitsSetting timezone={me.timezone} />}
+      {/* Your daily habits: what your coach set (locked) and your own. */}
+      <HabitsSetting timezone={me.timezone} />
 
       <PushSettings />
+      <GoalReminderSetting timezone={me.timezone} />
       <FoodReminderSetting />
 
       <section className="flex flex-col gap-3">

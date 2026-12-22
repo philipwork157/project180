@@ -18,6 +18,7 @@ import type {
   WeightUnit,
   WorkoutSection,
 } from './enums'
+import type { WorkoutKind } from './workout-kind'
 
 /** The signed-in user as the API returns it from /api/me. */
 export interface Me {
@@ -54,6 +55,12 @@ export interface Exercise {
   imageKey: string | null
   videoUrl: string | null
   createdBy: number
+  /** In the shared library every business reads (false: this business's own). */
+  shared: boolean
+  /** A shared exercise this business has hidden from its lists and pickers. */
+  hidden: boolean
+  /** Whether the person asking may change it (shared ones: only the platform admin). */
+  canEdit: boolean
   createdAt: string
   updatedAt: string
 }
@@ -163,6 +170,8 @@ export interface WorkoutExerciseItem {
   exerciseName: string
   muscleGroup: MuscleGroup
   trackingType: TrackingType
+  /** Strength, cardio or mobility (library lists and the workout's kind badge). */
+  category?: ExerciseCategory
   /** The exercise's form cue and photos, for "how to do it" in the app. */
   instructions: string | null
   imageKey: string | null
@@ -216,9 +225,13 @@ export interface WorkoutSummary {
   /** Set on a client's personal copy; null = in the library. */
   clientId: number | null
   clientName: string | null
+  /** A copy's client's coach now: only they (or the client) change it; owners only see it. */
+  clientCoachId: number | null
   sourceWorkoutId: number | null
   exerciseCount: number
   muscleGroups: MuscleGroup[]
+  /** Run, Bike, Hyrox, Strength…: worked out from its exercises (`workoutKind`). */
+  kind: WorkoutKind | null
   archived: boolean
   updatedAt: string
 }
@@ -246,6 +259,8 @@ export interface ProgramSummary {
   /** Set on a client's personal copy (made when assigned); null = in the library. */
   clientId: number | null
   clientName: string | null
+  /** A copy's client's coach now: only they (or the client) change it; owners only see it. */
+  clientCoachId: number | null
   sourceProgramId: number | null
   workoutDays: number
   archived: boolean
@@ -290,6 +305,8 @@ export interface PlanDay {
   programDayId: number | null
   workoutId: number | null
   workoutName: string | null
+  /** Run, Bike, Hyrox, Strength…: worked out from its exercises (`workoutKind`). */
+  workoutKind?: WorkoutKind | null
   checkinRequired: boolean
   state: 'done' | 'planned' | 'rest' | 'missed'
   isToday: boolean
@@ -319,7 +336,13 @@ export interface MyPlan {
   days: PlanDay[]
   workouts: Record<
     number,
-    { id: number; name: string; estimatedMinutes: number | null; exerciseCount: number }
+    {
+      id: number
+      name: string
+      estimatedMinutes: number | null
+      exerciseCount: number
+      kind?: WorkoutKind | null
+    }
   >
 }
 

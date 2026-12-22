@@ -1,6 +1,6 @@
 import { myCheckInQuery, planQuery } from '@project180/client'
-import { formatDay, isMember, isOnOwn, type PlanDay } from '@project180/shared'
-import { Button, cn, EmptyState } from '@project180/ui'
+import { formatDay, isMember, isOnOwn, type PlanDay, WORKOUT_KIND_LABELS } from '@project180/shared'
+import { Button, cn, EmptyState, WorkoutKindChip } from '@project180/ui'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { CalendarClock, CalendarDays, Check, ClipboardCheck, Moon, Play, Scale } from 'lucide-react'
@@ -186,6 +186,9 @@ function CalendarPage() {
               <h2 className="mt-1 font-display font-extrabold text-[26px]">
                 {selected.workoutName ?? 'Rest day'}
               </h2>
+              {selected.workoutKind && (
+                <WorkoutKindChip kind={selected.workoutKind} className="mt-2" />
+              )}
               {checkIn?.dueDate === selected.date && (
                 <p className="mt-2 inline-flex items-center gap-2 font-bold text-[13px] text-sand-text">
                   <ClipboardCheck className="size-4" aria-hidden />
@@ -290,7 +293,7 @@ function DayCell({
     <button
       type="button"
       onClick={onSelect}
-      aria-label={`${weekday} ${dayNumber}: ${d.workoutName ?? 'workout'}, ${done ? 'done' : missed ? 'missed' : 'to do'}${checkIn ? ', check-in with your coach' : ''}`}
+      aria-label={`${weekday} ${dayNumber}: ${d.workoutName ?? 'workout'}${d.workoutKind ? ` (${WORKOUT_KIND_LABELS[d.workoutKind]})` : ''}, ${done ? 'done' : missed ? 'missed' : 'to do'}${checkIn ? ', check-in with your coach' : ''}`}
       className={cn(
         base,
         done ? 'bg-lime text-on-lime' : 'bg-surface text-ink shadow-card',

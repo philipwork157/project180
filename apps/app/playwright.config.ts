@@ -27,7 +27,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: 'http://localhost:4180',
     trace: 'on-first-retry',
     actionTimeout: 10_000,
     screenshot: 'only-on-failure',
@@ -56,7 +56,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'bun run dev',
-    url: 'http://localhost:5173/api/health',
+    url: 'http://localhost:4180/api/health',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

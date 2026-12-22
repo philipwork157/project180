@@ -7,6 +7,7 @@ import {
   EmptyState,
   IconButton,
   MUSCLE_GROUP_TONE,
+  WorkoutKindChip,
 } from '@project180/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
@@ -161,8 +162,9 @@ function WorkoutCard({ workout: w }: { workout: WorkoutSummary }) {
           </span>
         )}
       </p>
-      {w.muscleGroups.length > 0 && (
+      {(w.kind || w.muscleGroups.length > 0) && (
         <div className="mt-3 flex flex-wrap gap-2">
+          <WorkoutKindChip kind={w.kind} />
           {w.muscleGroups.map((g) => (
             <Chip key={g} tone={MUSCLE_GROUP_TONE[g]}>
               {MUSCLE_GROUP_LABELS[g]}

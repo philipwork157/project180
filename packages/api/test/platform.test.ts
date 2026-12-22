@@ -3,8 +3,14 @@
 import { env } from 'cloudflare:test'
 import { createDb } from '@project180/db'
 import { describe, expect, it } from 'vitest'
-import { assertWithinClaudeLimit, claudeCallsToday, recordClaudeCall } from '../src/claude-calls'
-import { claudeFeature } from '../src/settings'
+import {
+  type ClaudeMeter,
+  claimClaudeCall,
+  claudeCallsToday,
+  recordClaudeCall,
+  releaseClaudeCall,
+} from '../src/claude-calls'
+import { assertClaudeBudget, claudeFeature } from '../src/settings'
 import { ADMIN, call, createAdmin, MEMBER, PLATFORM, signIn, signInPlatform } from './helpers'
 
 type Json = Record<string, any>
@@ -69,11 +75,14 @@ describe('platform admin access', () => {
       `/admin/users/${clientId}/activity`,
       '/admin/overview',
       '/admin/chat',
-      '/exercises',
       '/workouts',
       '/programs',
     ])
       expect((await asPlatform(path, platform)).status, path).toBe(403)
+    // Exercises: only the shared library they look after (none is picked here), never a gym's.
+    const lib = await asPlatform('/exercises', platform)
+    expect(lib.status).toBe(200)
+    expect((lib.data as { exercises: unknown[] }).exercises).toEqual([])
   })
 
   it('is invisible to owners: not in their lists, and they can’t open, block or delete them', async () => {
@@ -131,6 +140,55 @@ describe('platform admin controls Claude', () => {
     expect(setup_.data.photosPerDay).toBe(5)
   })
 
+  it('a burst of builds can’t pass the daily limit', async () => {
+    const { owner } = await setup()
+    const db = createDb(env.DB)
+    const ownerId = (await call<Json>('/me', { cookie: owner })).data.user.id as number
+    const results = await Promise.allSettled(
+      Array.from({ length: 5 }, () =>
+        claimClaudeCall(db, ownerId, 'workout_builder', { model: 'claude-sonnet-5-5' }, 2),
+      ),
+    )
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2)
+  })
+
+  it('pauses every Claude feature once the month’s spend cap is reached', async () => {
+    const { platform, owner } = await setup()
+    const db = createDb(env.DB)
+    const ownerId = (await call<Json>('/me', { cookie: owner })).data.user.id as number
+    const cap = (body: Json) =>
+      call<Json>('/platform/claude/cap', {
+        method: 'PUT',
+        cookie: platform,
+        body,
+        asAdminApp: true,
+      })
+    expect((await cap({ monthlyCapUsd: -1 })).status).toBe(400)
+    const set = await cap({ monthlyCapUsd: 1 })
+    expect(set.status).toBe(200)
+    expect(set.data.claude).toMatchObject({ monthlyCapUsd: 1, spentThisMonthMicros: 0 })
+    // Under the cap: the builders still answer (here: not set up, so 503, not "paused").
+    const build = () =>
+      call<Json>('/workout-builder', {
+        method: 'POST',
+        cookie: owner,
+        body: { prompt: 'A short leg workout' },
+      })
+    expect((await build()).status).not.toBe(403)
+    // Over a dollar spent this month: paused for everyone.
+    await recordClaudeCall(db, ownerId, 'workout_builder', {
+      model: 'claude-sonnet-5-5',
+      outcome: 'ok',
+      usage: { inputTokens: 0, outputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    })
+    const config = await call<Json>('/platform/claude', { cookie: platform, asAdminApp: true })
+    expect(config.data.claude.spentThisMonthMicros).toBeGreaterThanOrEqual(1_000_000)
+    await expect(assertClaudeBudget(db)).rejects.toMatchObject({ status: 403 })
+    // No cap: nothing paused.
+    await cap({ monthlyCapUsd: 0 })
+    await expect(assertClaudeBudget(db)).resolves.toBeUndefined()
+  })
+
   it('saves every call with its cost, shows it on the page and counts it against the limit', async () => {
     const { platform, owner } = await setup()
     const db = createDb(env.DB)
@@ -146,12 +204,17 @@ describe('platform admin controls Claude', () => {
       failReason: 'Claude took longer than 90s',
     })
     expect(await claudeCallsToday(db, ownerId, 'workout_builder')).toBe(2)
-    await expect(assertWithinClaudeLimit(db, ownerId, 'workout_builder', 2)).rejects.toMatchObject({
-      status: 429,
-    })
+    // A call is claimed before asking Claude, in the same statement that checks the limit.
     await expect(
-      assertWithinClaudeLimit(db, ownerId, 'workout_builder', 3),
-    ).resolves.toBeUndefined()
+      claimClaudeCall(db, ownerId, 'workout_builder', { model: 'claude-sonnet-5-5' }, 2),
+    ).rejects.toMatchObject({ status: 429 })
+    const meter: ClaudeMeter = { model: 'claude-sonnet-5-5' }
+    await claimClaudeCall(db, ownerId, 'workout_builder', meter, 3)
+    expect(meter.callId).toBeTypeOf('number')
+    expect(await claudeCallsToday(db, ownerId, 'workout_builder')).toBe(3)
+    // It never reached Claude (say, an empty library): it gives its place back.
+    await releaseClaudeCall(db, meter)
+    expect(await claudeCallsToday(db, ownerId, 'workout_builder')).toBe(2)
 
     const costs = (await asPlatform('/platform/costs', platform)).data.costs
     expect(costs.month).toEqual([

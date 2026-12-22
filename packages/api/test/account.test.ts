@@ -153,7 +153,7 @@ describe('signing up on the phone app', () => {
 })
 
 describe('signing up as a coach in the admin', () => {
-  it('needs a business name, makes an owner of a new business with the starter library copied', async () => {
+  it('needs a business name, makes an owner of a new business that reads the shared library', async () => {
     const starter = await starterLibrary()
     expect((await signUp(COACH, true)).status).toBe(400)
     const res = await signUp({ ...COACH, businessName: 'Cara Coaching' }, true)
@@ -166,29 +166,27 @@ describe('signing up as a coach in the admin', () => {
     const me = await call<Json>('/me', { cookie })
     expect(me.data.user).toMatchObject({ role: 'business_admin' })
     expect(me.data.user.businessId).not.toBe(starter.businessId)
-    // Their own copy: same exercise, a different row, theirs to change.
+    // The shared exercise itself, not a copy: read-only for them.
     const list = await call<Json>('/exercises', { cookie })
-    const copy = list.data.exercises.find((e: Json) => e.name === 'Goblet Squat')
-    expect(copy).toBeTruthy()
-    expect(copy.id).not.toBe(starter.exerciseId)
-    const renamed = await call(`/exercises/${copy.id}`, {
+    expect(list.data.exercises).toEqual([
+      expect.objectContaining({ id: starter.exerciseId, shared: true, canEdit: false }),
+    ])
+    const renamed = await call(`/exercises/${starter.exerciseId}`, {
       method: 'PATCH',
       cookie,
       body: { name: 'Goblet Squat (Cara)' },
     })
-    expect(renamed.status).toBe(200)
-    const original = await env.DB.prepare('SELECT name FROM exercises WHERE id = ?')
-      .bind(starter.exerciseId)
-      .first<Json>()
-    expect(original?.name).toBe('Goblet Squat')
+    expect(renamed.status).toBe(403)
     const recipes = await call<Json>('/recipes', { cookie })
     expect(recipes.data.recipes.map((r: Json) => r.title)).toEqual(['Starter oats'])
-    // The starter workouts too, pointing at their own copies of the exercises.
+    // The starter workouts are copied, pointing at the shared exercises.
     const workouts = await call<Json>('/workouts', { cookie })
     const legs = workouts.data.workouts.find((w: Json) => w.name === 'Legs')
     expect(legs).toBeTruthy()
     const detail = await call<Json>(`/workouts/${legs.id}`, { cookie })
-    expect(detail.data.workout.exercises.map((e: Json) => e.exerciseId)).toEqual([copy.id])
+    expect(detail.data.workout.exercises.map((e: Json) => e.exerciseId)).toEqual([
+      starter.exerciseId,
+    ])
     // Never the starter library's people.
     const people = await call<Json>('/admin/users', { cookie })
     expect(people.data.users.map((u: Json) => u.email)).toEqual([COACH.email])

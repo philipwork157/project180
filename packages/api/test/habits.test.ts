@@ -1,7 +1,11 @@
-// Daily habits: the coach sets water, steps and habits; the client ticks them off. Ticking an
-// activity logs it on Fuel; people on their own keep their own list. Nobody reaches anyone else's.
+// Daily habits: the coach sets water, steps and habits; the client ticks them off and can add
+// their own, but can't change the coach's. Ticking an activity logs it on Fuel. Nobody reaches
+// anyone else's. At 17:00 whoever hasn't finished today's list gets a reminder.
+import { env } from 'cloudflare:test'
+import { createDb } from '@project180/db'
 import { todayIn } from '@project180/shared'
 import { describe, expect, it } from 'vitest'
+import { sendGoalReminders } from '../src/goal-reminders'
 import { ADMIN, call, createAdmin, MEMBER, setupHousehold, signIn } from './helpers'
 
 type Json = Record<string, any>
@@ -74,8 +78,17 @@ describe('daily habits', () => {
     expect(added.data.week.days).toHaveLength(7)
 
     const day = await habitDay(member)
-    expect(day).toMatchObject({ waterGoalMl: 3000, stepGoal: 10_000, canEdit: false, ticks: [] })
+    expect(day).toMatchObject({
+      waterGoalMl: 3000,
+      stepGoal: 10_000,
+      waterGoalLocked: true,
+      stepGoalLocked: true,
+      reminders: true,
+      ticks: [],
+    })
+    expect(day.coachName).toBeTruthy()
     expect(day.habits.map((h: Json) => h.kind)).toEqual(['activity', 'custom'])
+    expect(day.habits.every((h: Json) => h.byCoach)).toBe(true)
   })
 
   it('ticks the water goal on and off, taking back only what the tick added', async () => {
@@ -226,16 +239,122 @@ describe('daily habits', () => {
     expect(res.data.day.ticks).toEqual([{ habitId: week.habits[0].id, minutes: null }])
   })
 
-  it('with a coach, only the coach changes the list; on your own, you do', async () => {
-    const { member } = await setupHousehold()
-    expect((await call('/me/habits', { method: 'POST', cookie: member, body: SLEEP })).status).toBe(
-      403,
-    )
+  it('with a coach, the client adds their own habits but can’t change the coach’s', async () => {
+    const { admin, member } = await setupHousehold()
+    const id = await memberId(member)
+    const coachHabit = (
+      await call<Json>(`/admin/users/${id}/habits`, { method: 'POST', cookie: admin, body: CYCLE })
+    ).data.week.habits[0].id
+    const own = await call<Json>('/me/habits', { method: 'POST', cookie: member, body: SLEEP })
+    expect(own.status).toBe(201)
+    const ownHabit = own.data.day.habits.find((h: Json) => !h.byCoach)
+    expect(ownHabit).toMatchObject({ kind: 'custom', label: '8 hours sleep' })
 
+    const change = (habitId: number, method: string) =>
+      call(`/me/habits/${habitId}`, { method, cookie: member, body: { ...SLEEP, days: 31 } })
+    expect((await change(coachHabit, 'PUT')).status).toBe(403)
+    expect((await change(coachHabit, 'DELETE')).status).toBe(403)
+    expect((await change(ownHabit.id, 'PUT')).status).toBe(200)
+    // The coach still sees and manages both.
+    const week = (await call<Json>(`/admin/users/${id}/habits`, { cookie: admin })).data.week
+    expect(week.habits).toHaveLength(2)
+    // Ticking the coach's habit is still the client's to do.
+    expect((await tick(member, coachHabit)).status).toBe(201)
+    expect((await change(ownHabit.id, 'DELETE')).status).toBe(200)
+  })
+
+  it('locks the water and step goals the coach set; the client sets the ones they didn’t', async () => {
+    const { admin, member } = await setupHousehold()
+    const id = await memberId(member)
+    const myWater = (goalMl: number | null) =>
+      call('/me/water/goal', { method: 'PUT', cookie: member, body: { goalMl } })
+    const mySteps = (steps: number | null) =>
+      call('/me/habits/step-goal', { method: 'PUT', cookie: member, body: { steps } })
+
+    // No goal from the coach: the client sets their own, and it isn't locked.
+    expect((await myWater(2500)).status).toBe(200)
+    expect((await mySteps(8000)).status).toBe(200)
+    expect(await habitDay(member)).toMatchObject({
+      waterGoalMl: 2500,
+      waterGoalLocked: false,
+      stepGoal: 8000,
+      stepGoalLocked: false,
+    })
+
+    // The coach sets 3 L and 10 000 steps: now they're the coach's.
+    await call(`/admin/users/${id}/water/goal`, {
+      method: 'PUT',
+      cookie: admin,
+      body: { goalMl: 3000 },
+    })
+    await call(`/admin/users/${id}/habits/step-goal`, {
+      method: 'PUT',
+      cookie: admin,
+      body: { steps: 10_000 },
+    })
+    expect((await myWater(1000)).status).toBe(403)
+    expect((await myWater(null)).status).toBe(403)
+    expect((await mySteps(5000)).status).toBe(403)
+    const water = (await call<Json>('/me/water', { cookie: member })).data.water
+    expect(water).toMatchObject({ goalMl: 3000, goalLocked: true })
+    // Water can still be added past the goal.
+    const drink = await call('/me/water', {
+      method: 'POST',
+      cookie: member,
+      body: { clientUuid: crypto.randomUUID(), date: today(), ml: 500 },
+    })
+    expect(drink.status).toBe(201)
+
+    // The coach clears the step goal: it's the client's to set again.
+    await call(`/admin/users/${id}/habits/step-goal`, {
+      method: 'PUT',
+      cookie: admin,
+      body: { steps: null },
+    })
+    expect((await mySteps(6000)).status).toBe(200)
+    expect(await habitDay(member)).toMatchObject({ stepGoal: 6000, stepGoalLocked: false })
+  })
+
+  it('reminds at 17:00 only those with goals still open, unless they turned it off', async () => {
+    const { admin, member } = await setupHousehold()
+    const id = await memberId(member)
+    const db = createDb(env.DB)
+    // No goals at all: nothing to remind anyone about.
+    expect((await sendGoalReminders(env, db)).due).toBe(0)
+
+    await call(`/admin/users/${id}/water/goal`, {
+      method: 'PUT',
+      cookie: admin,
+      body: { goalMl: 2000 },
+    })
+    expect((await sendGoalReminders(env, db)).due).toBe(1)
+
+    // Drank it all: done for the day.
+    await call('/me/water', {
+      method: 'POST',
+      cookie: member,
+      body: { clientUuid: crypto.randomUUID(), date: today(), ml: 2000 },
+    })
+    expect((await sendGoalReminders(env, db)).due).toBe(0)
+
+    // A habit not ticked yet: due again, until it's turned off.
+    await call('/me/habits', { method: 'POST', cookie: member, body: SLEEP })
+    expect((await sendGoalReminders(env, db)).due).toBe(1)
+    const off = await call<Json>('/me/habits/reminders', {
+      method: 'PUT',
+      cookie: member,
+      body: { on: false },
+    })
+    expect(off.data.on).toBe(false)
+    expect((await habitDay(member)).reminders).toBe(false)
+    expect((await sendGoalReminders(env, db)).due).toBe(0)
+  })
+
+  it('on your own, you set up the whole list', async () => {
     const solo = await soloUser()
     const made = await call<Json>('/me/habits', { method: 'POST', cookie: solo, body: SLEEP })
     expect(made.status).toBe(201)
-    expect(made.data.day.canEdit).toBe(true)
+    expect(made.data.day).toMatchObject({ coachName: null, waterGoalLocked: false })
     const habitId = made.data.day.habits[0].id
     const changed = await call<Json>(`/me/habits/${habitId}`, {
       method: 'PUT',

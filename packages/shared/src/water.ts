@@ -22,6 +22,8 @@ export interface WaterLog {
 export interface WaterDay {
   date: string
   goalMl: number | null
+  /** Their coach set the goal, so only the coach changes it. */
+  goalLocked: boolean
   ml: number
   logs: WaterLog[]
 }

@@ -138,12 +138,12 @@ function ProgramEditorPage() {
       </p>
     )
   }
-  // A client's personal copy can be edited by their coach, who is the only one who sees it.
+  // A client's personal copy: only their coach changes it (owners can look, read-only).
   const canEdit =
     !program.data ||
-    program.data.createdBy === me.id ||
-    isBusinessAdmin(me.role) ||
-    program.data.clientId !== null
+    (program.data.clientId !== null
+      ? program.data.clientCoachId === me.id || program.data.clientId === me.id
+      : program.data.createdBy === me.id || isBusinessAdmin(me.role))
   const client =
     program.data?.clientId != null
       ? { id: program.data.clientId, name: program.data.clientName ?? 'this client' }

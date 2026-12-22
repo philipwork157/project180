@@ -12,6 +12,7 @@ import {
 } from '@project180/db'
 import type { Me } from '@project180/shared'
 import { and, count, countDistinct, eq, inArray, ne, or, type SQL } from 'drizzle-orm'
+import { coachedUsers } from './access'
 import { conflict } from './errors'
 
 export interface PurgeImpact {
@@ -79,7 +80,14 @@ export async function programImpact(db: Db, user: Me, programId: number): Promis
     .select({ name: users.name })
     .from(enrollments)
     .innerJoin(users, eq(users.id, enrollments.userId))
-    .where(and(eq(enrollments.programId, programId), eq(enrollments.status, 'active')))
+    // Names only of people this coach may see; anyone else on it is still counted in the history.
+    .where(
+      and(
+        eq(enrollments.programId, programId),
+        eq(enrollments.status, 'active'),
+        coachedUsers(user),
+      ),
+    )
   return {
     programs: [],
     people: people.map((p) => p.name),

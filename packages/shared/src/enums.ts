@@ -86,12 +86,15 @@ export const isOnOwn = (person: { role: RoleLike; coachId: number | null }): boo
   accountKind(person) === 'user'
 
 /** How a group of exercises in a workout is done. */
-export const GROUP_KINDS = ['superset', 'circuit', 'interval'] as const
+export const GROUP_KINDS = ['superset', 'circuit', 'interval', 'emom', 'amrap', 'for_time'] as const
 export type GroupKind = (typeof GROUP_KINDS)[number]
 export const GROUP_KIND_LABELS: Record<GroupKind, string> = {
   superset: 'Superset',
   circuit: 'Circuit',
   interval: 'Intervals',
+  emom: 'EMOM',
+  amrap: 'AMRAP',
+  for_time: 'For time',
 }
 
 /** What kind of training an exercise is: decides filters and which targets make sense. */
@@ -301,7 +304,14 @@ export const EQUIPMENT = [
 export type Equipment = (typeof EQUIPMENT)[number]
 
 /** Decides which inputs a set row shows. */
-export const TRACKING_TYPES = ['weight_reps', 'reps', 'time', 'distance_time'] as const
+/** weight_distance: a sled, carry or sandbag walked for metres with a load (Hyrox stations). */
+export const TRACKING_TYPES = [
+  'weight_reps',
+  'reps',
+  'time',
+  'distance_time',
+  'weight_distance',
+] as const
 export type TrackingType = (typeof TRACKING_TYPES)[number]
 
 /** scheduled = queued to take over from the current program on its start date. */
@@ -349,6 +359,7 @@ export const TRACKING_TYPE_LABELS: Record<TrackingType, string> = {
   reps: 'Reps only',
   time: 'Time',
   distance_time: 'Distance + time',
+  weight_distance: 'Weight + distance',
 }
 
 /**

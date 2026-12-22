@@ -14,6 +14,19 @@ const SEEN_EVERY_MS = 2 * 60 * 1000
  * the cookie keeps an old lastSeenAt for a while, so without this every call would write.
  */
 const seenWritten = new Map<number, number>()
+/** Past this many people, the oldest entries go: the map lives as long as the Worker does. */
+const SEEN_MAX = 5000
+
+function noteSeen(id: number, at: number) {
+  seenWritten.delete(id)
+  seenWritten.set(id, at)
+  // Maps keep insertion order, so the first keys are the longest ago.
+  while (seenWritten.size > SEEN_MAX) {
+    const oldest = seenWritten.keys().next().value
+    if (oldest === undefined) break
+    seenWritten.delete(oldest)
+  }
+}
 
 /** While someone still has a temporary password, these are the only calls they may make. */
 const ALLOWED_BEFORE_CHOOSING = new Set(['GET /api/me', 'POST /api/me/first-password'])
@@ -25,9 +38,16 @@ const ALLOWED_BEFORE_CHOOSING = new Set(['GET /api/me', 'POST /api/me/first-pass
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   const { auth } = c.var
   const headers = c.req.raw.headers
-  let result = await auth.api.getSession({ headers, returnHeaders: true })
+  // The dashboard always asks the database: staff access changes (a client handed to another
+  // coach, a business change) must take effect at once, not when the cached cookie runs out.
+  const fresh = c.var.appKind === 'admin'
+  let result = await auth.api.getSession({
+    headers,
+    returnHeaders: true,
+    ...(fresh ? { query: { disableCookieCache: true } } : {}),
+  })
   // A temporary password in the cached cookie may already be changed: ask the database.
-  if (result.response?.user.mustChangePassword) {
+  if (!fresh && result.response?.user.mustChangePassword) {
     result = await auth.api.getSession({
       headers,
       query: { disableCookieCache: true },
@@ -56,11 +76,18 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   )
   const now = Date.now()
   if (now - lastSeen > SEEN_EVERY_MS) {
-    seenWritten.set(me.id, now)
-    await c.var.db
+    noteSeen(me.id, now)
+    // Written in the background so the reply doesn't wait for it.
+    const write = c.var.db
       .update(users)
       .set({ lastSeenAt: new Date(now) })
       .where(eq(users.id, me.id))
+      .then(() => undefined)
+    try {
+      c.executionCtx.waitUntil(write)
+    } catch {
+      await write // No execution context (tests).
+    }
   }
 
   const path = c.req.path.replace(/\/$/, '')

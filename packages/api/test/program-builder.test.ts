@@ -130,16 +130,26 @@ describe('Build a program with Claude', () => {
 
     expect(result.program).toMatchObject({ name: 'Beginner Full Body 2 Weeks', durationWeeks: 2 })
     expect(result.newWorkouts).toEqual([expect.objectContaining({ name: 'Upper A', exercises: 1 })])
-    expect(result.reusedWorkouts).toEqual([{ id: ids.legDay, name: 'Leg Day A' }])
+    // The library workout it picked is copied for this program; the original is never scheduled.
+    const legCopy = result.copiedWorkouts[0]?.id
+    expect(result.copiedWorkouts).toEqual([
+      {
+        id: expect.any(Number),
+        name: 'Leg Day A · Beginner Full Body 2 Weeks',
+        fromId: ids.legDay,
+        fromName: 'Leg Day A',
+      },
+    ])
+    expect(legCopy).not.toBe(ids.legDay)
     const upper = result.newWorkouts[0]?.id
     const schedule = result.program.days
       .filter((d) => d.workoutId !== null || d.checkinRequired)
       .map((d) => [d.weekNumber, d.dayNumber, d.workoutId, d.checkinRequired])
     expect(schedule).toEqual([
       [1, 1, upper, true],
-      [1, 3, ids.legDay, false],
+      [1, 3, legCopy, false],
       [2, 1, upper, true],
-      [2, 3, ids.legDay, false],
+      [2, 3, legCopy, false],
     ])
 
     const after = await snapshot()
@@ -147,7 +157,14 @@ describe('Build a program with Claude', () => {
     for (const table of ['programs', 'days', 'workouts', 'rows'] as const)
       expect(after[table].slice(0, before[table].length)).toEqual(before[table])
     expect(after.programs).toHaveLength(before.programs.length + 1)
-    expect(after.workouts).toHaveLength(before.workouts.length + 1)
+    expect(after.workouts).toHaveLength(before.workouts.length + 2)
+    // The copy has the same exercises as the original.
+    const copyRows = (
+      await env.DB.prepare('SELECT exercise_id FROM workout_exercises WHERE workout_id = ?')
+        .bind(legCopy)
+        .all()
+    ).results
+    expect(copyRows).toEqual([{ exercise_id: ids.squat }])
     expect(after.exercises).toEqual(before.exercises)
 
     // Claude saw the existing workouts and the exercise library.

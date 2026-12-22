@@ -38,6 +38,6 @@ test('nothing in the app mentions the admin dashboard', async ({ page }) => {
     await page.goto(tab.path)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
     await expect(page.getByText(/admin|dashboard/i)).toHaveCount(0)
-    await expect(page.locator('a[href*="5174"], a[href*="admin"]')).toHaveCount(0)
+    await expect(page.locator('a[href*="4181"], a[href*="admin"]')).toHaveCount(0)
   }
 })

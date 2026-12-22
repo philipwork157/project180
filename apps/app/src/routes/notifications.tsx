@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Dumbbell,
   Heart,
+  ListChecks,
   MessageCircle,
   Scale,
   Utensils,
@@ -43,6 +44,7 @@ const LOOK: Record<AppNotification['kind'], { icon: typeof Scale; tint: string }
   feedback: { icon: Heart, tint: 'bg-brand-soft text-brand-text' },
   chat: { icon: MessageCircle, tint: 'bg-brand-soft text-brand-text' },
   food: { icon: Utensils, tint: 'bg-clay/20 text-clay-text' },
+  goals: { icon: ListChecks, tint: 'bg-brand-soft text-brand-text' },
   check_in: { icon: ClipboardCheck, tint: 'bg-sand/25 text-sand-text' },
 }
 
@@ -72,6 +74,8 @@ function NotificationsPage() {
     if (n.kind === 'program') return void navigate({ to: '/calendar' })
     // The evening food reminder: open Fuel.
     if (n.kind === 'food') return void navigate({ to: '/fuel' })
+    // The 5 pm goals reminder: open Today, where the checklist is.
+    if (n.kind === 'goals') return void navigate({ to: '/' })
     if (n.kind === 'check_in') return void navigate({ to: '/', search: { checkIn: 1 } })
     // A like or comment from your coach: open that workout.
     if (n.kind === 'feedback' && n.sessionId)

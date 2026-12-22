@@ -2,10 +2,13 @@ import {
   type Db,
   type ExerciseRow,
   exerciseAlternatives,
+  exerciseHides,
   exercises,
   sessionExercises,
   setLogs,
+  users,
   workoutExercises,
+  workoutSessions,
   workouts,
 } from '@project180/db'
 import {
@@ -13,19 +16,49 @@ import {
   exerciseAlternativesInput,
   exerciseInput,
   exerciseUpdate,
+  isPlatformAdmin,
+  isStaff,
   type Me,
 } from '@project180/shared'
-import { and, asc, count, countDistinct, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, asc, count, countDistinct, eq, inArray, isNull, ne, or } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
+import { coachedUsers } from '../access'
 import { insertMany, runAll } from '../batch'
-import type { AppEnv } from '../env'
+import type { AppEnv, Bindings } from '../env'
 import { notFound, parseBody, parseId } from '../errors'
-import { assertCanEdit, visibleTo } from '../library'
+import { assertCanEditExercise, canEditExercise, exerciseScope, visibleTo } from '../library'
 import { deletePhotos, savePhotos } from '../media'
-import { requireAdmin, requireUser } from '../middleware'
+import { requireUser } from '../middleware'
+import { starterBusinessId } from '../starter'
 
-function toExercise(r: ExerciseRow): Exercise {
+/** What the person asking may do with each exercise, worked out once per request. */
+interface View {
+  user: Me
+  starterId: number | null
+  hidden: Set<number>
+}
+
+async function viewFor(db: Db, user: Me, ids?: number[]): Promise<View> {
+  const [starterId, hides] = await Promise.all([
+    starterBusinessId(db),
+    user.businessId === null || ids?.length === 0
+      ? []
+      : db
+          .select({ id: exerciseHides.exerciseId })
+          .from(exerciseHides)
+          .where(
+            and(
+              eq(exerciseHides.businessId, user.businessId),
+              ids ? inArray(exerciseHides.exerciseId, ids) : undefined,
+            ),
+          ),
+  ])
+  return { user, starterId, hidden: new Set(hides.map((h) => h.id)) }
+}
+
+function toExercise(r: ExerciseRow, view: View): Exercise {
+  const shared = r.businessId !== null && r.businessId === view.starterId
   return {
     id: r.id,
     name: r.name,
@@ -38,9 +71,28 @@ function toExercise(r: ExerciseRow): Exercise {
     imageKey: r.imageKey,
     videoUrl: r.videoUrl,
     createdBy: r.createdBy,
+    shared,
+    hidden: view.hidden.has(r.id),
+    canEdit: canEditExercise(view.user, r, view.starterId),
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   }
+}
+
+/** One exercise as the person asking sees it (shared, hidden, canEdit filled in). */
+export async function exerciseFor(db: Db, user: Me, row: ExerciseRow) {
+  return toExercise(row, await viewFor(db, user, [row.id]))
+}
+
+/** The other rows still using an uploaded photo (a Customise copy shares the file). */
+async function deleteUnusedPhotos(db: Db, env: Bindings, row: ExerciseRow) {
+  if (!row.imageKey?.startsWith('uploads/')) return
+  const [other] = await db
+    .select({ id: exercises.id })
+    .from(exercises)
+    .where(and(eq(exercises.imageKey, row.imageKey), ne(exercises.id, row.id)))
+    .limit(1)
+  if (!other) await deletePhotos(env, row.imageKey)
 }
 
 async function findVisible(
@@ -59,21 +111,41 @@ async function findVisible(
   return row
 }
 
-/** Where an exercise is used. Anything used can be archived, not deleted. */
-/** Where an exercise is used: workouts, logged sets, and past workouts it was in (snapshots). */
-async function usageOf(db: Db, id: number) {
+/**
+ * Where an exercise is used, as far as this person may see: their own workouts and their clients'
+ * copies, and the sets and past workouts of themselves and the clients they coach. A shared
+ * exercise is used by other businesses too; that never shows here (see usedAnywhere).
+ */
+async function usageOf(db: Db, user: Me, id: number) {
+  const theirSessions = db
+    .select({ id: workoutSessions.id })
+    .from(workoutSessions)
+    .where(
+      inArray(
+        workoutSessions.userId,
+        db.select({ id: users.id }).from(users).where(coachedUsers(user)),
+      ),
+    )
   const [inWorkouts, [logged], [history]] = await Promise.all([
     db
       .selectDistinct({ id: workouts.id, name: workouts.name, archived: workouts.archivedAt })
       .from(workoutExercises)
       .innerJoin(workouts, eq(workouts.id, workoutExercises.workoutId))
-      .where(eq(workoutExercises.exerciseId, id)),
-    db.select({ n: count() }).from(setLogs).where(eq(setLogs.exerciseId, id)),
+      .where(and(eq(workoutExercises.exerciseId, id), visibleTo(workouts, user, 'any'))),
+    db
+      .select({ n: count() })
+      .from(setLogs)
+      .where(and(eq(setLogs.exerciseId, id), inArray(setLogs.sessionId, theirSessions))),
     // In workouts done before (as prescribed, or swapped from), even with nothing logged.
     db
       .select({ n: countDistinct(sessionExercises.sessionId) })
       .from(sessionExercises)
-      .where(or(eq(sessionExercises.exerciseId, id), eq(sessionExercises.originalExerciseId, id))),
+      .where(
+        and(
+          or(eq(sessionExercises.exerciseId, id), eq(sessionExercises.originalExerciseId, id)),
+          inArray(sessionExercises.sessionId, theirSessions),
+        ),
+      ),
   ])
   return {
     workouts: inWorkouts.map((w) => ({ id: w.id, name: w.name, archived: w.archived !== null })),
@@ -82,57 +154,162 @@ async function usageOf(db: Db, id: number) {
   }
 }
 
-async function alternativesOf(db: Db, id: number) {
+/** Whether anything at all uses it, in any business (counts only, nothing shown). */
+async function usedAnywhere(db: Db, id: number) {
+  const [[a], [b], [c]] = await Promise.all([
+    db
+      .select({ id: workoutExercises.id })
+      .from(workoutExercises)
+      .where(eq(workoutExercises.exerciseId, id))
+      .limit(1),
+    db.select({ id: setLogs.id }).from(setLogs).where(eq(setLogs.exerciseId, id)).limit(1),
+    db
+      .select({ id: sessionExercises.id })
+      .from(sessionExercises)
+      .where(or(eq(sessionExercises.exerciseId, id), eq(sessionExercises.originalExerciseId, id)))
+      .limit(1),
+  ])
+  return Boolean(a || b || c)
+}
+
+async function alternativesOf(db: Db, user: Me, id: number) {
   const rows = await db
     .select({ id: exerciseAlternatives.alternativeId })
     .from(exerciseAlternatives)
     .innerJoin(exercises, eq(exercises.id, exerciseAlternatives.alternativeId))
-    .where(and(eq(exerciseAlternatives.exerciseId, id), isNull(exercises.archivedAt)))
+    .where(
+      and(
+        eq(exerciseAlternatives.exerciseId, id),
+        isNull(exercises.archivedAt),
+        exerciseScope(exercises.businessId, user),
+      ),
+    )
     .orderBy(asc(exerciseAlternatives.position))
   return rows.map((r) => r.id)
 }
 
 export const exerciseRoutes = new Hono<AppEnv>()
-  .use(requireUser, requireAdmin)
+  // Staff, and the platform admin, who looks after the shared library.
+  .use(requireUser, async (c, next) => {
+    if (!isStaff(c.var.user.role) && !isPlatformAdmin(c.var.user.role))
+      return c.json({ error: 'Admins only' }, 403)
+    await next()
+  })
+  /** The shared library plus this business's own, each marked shared / hidden / canEdit. */
   .get('/', async (c) => {
+    const { db, user } = c.var
     const archived = c.req.query('archived') === '1'
-    const rows = await c.var.db
-      .select()
-      .from(exercises)
-      .where(visibleTo(exercises, c.var.user, archived))
-      .orderBy(asc(exercises.name))
-    return c.json({ exercises: rows.map(toExercise) })
+    const [rows, view] = await Promise.all([
+      db
+        .select()
+        .from(exercises)
+        .where(visibleTo(exercises, user, archived))
+        .orderBy(asc(exercises.name)),
+      viewFor(db, user),
+    ])
+    return c.json({ exercises: rows.map((r) => toExercise(r, view)) })
   })
   .get('/:id', async (c) => {
     const row = await findVisible(c.var.db, c.var.user, parseId(c.req.param('id')), 'any')
-    return c.json({ exercise: toExercise(row) })
+    return c.json({ exercise: await exerciseFor(c.var.db, c.var.user, row) })
   })
+  /** Staff add a private exercise to their business; the platform admin adds a shared one. */
   .post('/', async (c) => {
+    const { db, user } = c.var
     const input = await parseBody(c.req.raw, exerciseInput)
-    const [row] = await c.var.db
+    const businessId = isPlatformAdmin(user.role) ? await starterBusinessId(db) : user.businessId
+    if (businessId === null)
+      throw new HTTPException(409, {
+        message: 'Pick the shared library business on the Businesses page first.',
+      })
+    const [row] = await db
       .insert(exercises)
-      .values({ ...input, createdBy: c.var.user.id, businessId: c.var.user.businessId })
+      .values({ ...input, createdBy: user.id, businessId })
       .returning()
     if (!row) throw new Error('Insert returned no row')
-    return c.json({ exercise: toExercise(row) }, 201)
+    return c.json({ exercise: await exerciseFor(db, user, row) }, 201)
   })
   .patch('/:id', async (c) => {
+    const { db, user } = c.var
     const id = parseId(c.req.param('id'))
-    const existing = await findVisible(c.var.db, c.var.user, id, 'any')
-    assertCanEdit(c.var.user, existing)
+    const existing = await findVisible(db, user, id, 'any')
+    await assertCanEditExercise(db, user, existing)
     const input = await parseBody(c.req.raw, exerciseUpdate)
-    if (Object.keys(input).length === 0) return c.json({ exercise: toExercise(existing) })
-    const [row] = await c.var.db
-      .update(exercises)
-      .set(input)
-      .where(eq(exercises.id, id))
+    if (Object.keys(input).length === 0)
+      return c.json({ exercise: await exerciseFor(db, user, existing) })
+    const [row] = await db.update(exercises).set(input).where(eq(exercises.id, id)).returning()
+    return c.json({ exercise: await exerciseFor(db, user, row ?? existing) })
+  })
+  /**
+   * Customise a shared exercise: the business gets its own private copy (photos, video and
+   * suggested swaps come along) to change as it likes, and the shared one is hidden from its
+   * lists. Workouts already built keep the shared one.
+   */
+  .post('/:id/customise', async (c) => {
+    const { db, user } = c.var
+    const id = parseId(c.req.param('id'))
+    const source = await findVisible(db, user, id)
+    const starterId = await starterBusinessId(db)
+    if (
+      user.businessId === null ||
+      user.businessId === starterId ||
+      source.businessId !== starterId
+    )
+      throw new HTTPException(409, { message: 'Only shared exercises can be customised.' })
+    const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = source
+    const [copy] = await db
+      .insert(exercises)
+      .values({ ...fields, createdBy: user.id, businessId: user.businessId })
       .returning()
-    return c.json({ exercise: toExercise(row ?? existing) })
+    if (!copy) throw new Error('Insert returned no row')
+    const alternatives = await alternativesOf(db, user, id)
+    await runAll(db, [
+      ...insertMany(
+        db,
+        exerciseAlternatives,
+        alternatives.map((alternativeId, position) => ({
+          exerciseId: copy.id,
+          alternativeId,
+          position,
+          createdBy: user.id,
+        })),
+      ),
+      db
+        .insert(exerciseHides)
+        .values({ businessId: user.businessId, exerciseId: id })
+        .onConflictDoNothing(),
+    ])
+    return c.json({ exercise: await exerciseFor(db, user, copy) }, 201)
+  })
+  /** Hide a shared exercise from this business's lists and pickers (nothing is deleted). */
+  .post('/:id/hide', async (c) => {
+    const { db, user } = c.var
+    const id = parseId(c.req.param('id'))
+    const row = await findVisible(db, user, id, 'any')
+    if (user.businessId === null || row.businessId === user.businessId)
+      throw new HTTPException(409, {
+        message: 'Only shared exercises can be hidden. Archive your own instead.',
+      })
+    await db
+      .insert(exerciseHides)
+      .values({ businessId: user.businessId, exerciseId: id })
+      .onConflictDoNothing()
+    return c.json({ exercise: await exerciseFor(db, user, row) })
+  })
+  .delete('/:id/hide', async (c) => {
+    const { db, user } = c.var
+    const id = parseId(c.req.param('id'))
+    const row = await findVisible(db, user, id, 'any')
+    if (user.businessId !== null)
+      await db
+        .delete(exerciseHides)
+        .where(and(eq(exerciseHides.businessId, user.businessId), eq(exerciseHides.exerciseId, id)))
+    return c.json({ exercise: await exerciseFor(db, user, row) })
   })
   .delete('/:id', async (c) => {
     const id = parseId(c.req.param('id'))
     const existing = await findVisible(c.var.db, c.var.user, id)
-    assertCanEdit(c.var.user, existing)
+    await assertCanEditExercise(c.var.db, c.var.user, existing)
     // Archive, never delete: past workouts still point at it.
     await c.var.db.update(exercises).set({ archivedAt: new Date() }).where(eq(exercises.id, id))
     return c.body(null, 204)
@@ -140,31 +317,39 @@ export const exerciseRoutes = new Hono<AppEnv>()
   .get('/:id/usage', async (c) => {
     const id = parseId(c.req.param('id'))
     await findVisible(c.var.db, c.var.user, id, 'any')
-    return c.json({ usage: await usageOf(c.var.db, id) })
+    return c.json({ usage: await usageOf(c.var.db, c.var.user, id) })
   })
   /** The coach's suggested swaps for this exercise, in order (archived ones left out). */
   .get('/:id/alternatives', async (c) => {
     const id = parseId(c.req.param('id'))
     await findVisible(c.var.db, c.var.user, id, 'any')
-    return c.json({ alternativeIds: await alternativesOf(c.var.db, id) })
+    return c.json({ alternativeIds: await alternativesOf(c.var.db, c.var.user, id) })
   })
   /**
-   * Set them. Any coach can: they're suggestions shared by the whole team, like the library itself.
-   * Replaces the whole list.
+   * Set them. On a business's own exercise any of its coaches can: they're suggestions shared by
+   * the whole team. On a shared exercise only whoever may edit it, and only other shared
+   * exercises, because every business sees them. Replaces the whole list.
    */
   .put('/:id/alternatives', async (c) => {
-    const { db } = c.var
+    const { db, user } = c.var
     const id = parseId(c.req.param('id'))
-    await findVisible(db, c.var.user, id, 'any')
+    const existing = await findVisible(db, user, id, 'any')
+    const starterId = await starterBusinessId(db)
+    const shared = existing.businessId === starterId
+    if (shared) await assertCanEditExercise(db, user, existing)
     const { alternativeIds } = await parseBody(c.req.raw, exerciseAlternativesInput)
     const ids = alternativeIds.filter((a) => a !== id)
     const found = ids.length
       ? await db
-          .select({ id: exercises.id })
+          .select({ id: exercises.id, businessId: exercises.businessId })
           .from(exercises)
-          .where(and(inArray(exercises.id, ids), visibleTo(exercises, c.var.user)))
+          .where(and(inArray(exercises.id, ids), visibleTo(exercises, user)))
       : []
     if (found.length !== ids.length) notFound('Exercise not found')
+    if (shared && found.some((f) => f.businessId !== starterId))
+      throw new HTTPException(400, {
+        message: 'A shared exercise can only suggest other shared exercises.',
+      })
     await runAll(db, [
       db.delete(exerciseAlternatives).where(eq(exerciseAlternatives.exerciseId, id)),
       ...insertMany(
@@ -174,18 +359,24 @@ export const exerciseRoutes = new Hono<AppEnv>()
           exerciseId: id,
           alternativeId,
           position,
-          createdBy: c.var.user.id,
+          createdBy: user.id,
         })),
       ),
     ])
-    return c.json({ alternativeIds: await alternativesOf(db, id) })
+    return c.json({ alternativeIds: await alternativesOf(db, user, id) })
   })
   /** Delete for good, only when nothing uses it. */
   .delete('/:id/permanent', async (c) => {
     const id = parseId(c.req.param('id'))
     const existing = await findVisible(c.var.db, c.var.user, id, 'any')
-    assertCanEdit(c.var.user, existing)
-    const usage = await usageOf(c.var.db, id)
+    await assertCanEditExercise(c.var.db, c.var.user, existing)
+    const usage = await usageOf(c.var.db, c.var.user, id)
+    if (!usage.workouts.length && !usage.loggedSets && !usage.pastWorkouts) {
+      if (await usedAnywhere(c.var.db, id))
+        throw new HTTPException(409, {
+          message: 'Other businesses use it in their workouts. Archive it instead.',
+        })
+    }
     if (!usage.workouts.length && !usage.loggedSets && usage.pastWorkouts)
       throw new HTTPException(409, { message: 'It’s in past workouts. Archive it instead.' })
     if (usage.workouts.length || usage.loggedSets) {
@@ -202,6 +393,7 @@ export const exerciseRoutes = new Hono<AppEnv>()
       })
     }
     await c.var.db.delete(exercises).where(eq(exercises.id, id))
+    await deleteUnusedPhotos(c.var.db, c.env, existing)
     return c.body(null, 204)
   })
   /** Upload the start (and optionally finish) photo; replaces any earlier upload or stock photo. */
@@ -209,7 +401,7 @@ export const exerciseRoutes = new Hono<AppEnv>()
     const { db, user } = c.var
     const id = parseId(c.req.param('id'))
     const existing = await findVisible(db, user, id, 'any')
-    assertCanEdit(user, existing)
+    await assertCanEditExercise(db, user, existing)
     const body = await c.req.parseBody()
     const files = [body.start, body.finish].filter(
       (f): f is File => f instanceof File && f.size > 0,
@@ -217,36 +409,36 @@ export const exerciseRoutes = new Hono<AppEnv>()
     if (!(body.start instanceof File))
       throw new HTTPException(400, { message: 'Choose a start photo' })
     const imageKey = await savePhotos(c.env, id, files)
-    await deletePhotos(c.env, existing.imageKey)
     const [row] = await db
       .update(exercises)
       .set({ imageKey })
       .where(eq(exercises.id, id))
       .returning()
-    return c.json({ exercise: toExercise(row ?? existing) })
+    await deleteUnusedPhotos(db, c.env, existing)
+    return c.json({ exercise: await exerciseFor(db, user, row ?? existing) })
   })
   /** Remove the photos. `none` (not empty) so the seed never adds a stock photo back. */
   .delete('/:id/photos', async (c) => {
     const { db, user } = c.var
     const id = parseId(c.req.param('id'))
     const existing = await findVisible(db, user, id, 'any')
-    assertCanEdit(user, existing)
-    await deletePhotos(c.env, existing.imageKey)
+    await assertCanEditExercise(db, user, existing)
     const [row] = await db
       .update(exercises)
       .set({ imageKey: 'none' })
       .where(eq(exercises.id, id))
       .returning()
-    return c.json({ exercise: toExercise(row ?? existing) })
+    await deleteUnusedPhotos(db, c.env, existing)
+    return c.json({ exercise: await exerciseFor(db, user, row ?? existing) })
   })
   .post('/:id/restore', async (c) => {
     const id = parseId(c.req.param('id'))
     const existing = await findVisible(c.var.db, c.var.user, id, true)
-    assertCanEdit(c.var.user, existing)
+    await assertCanEditExercise(c.var.db, c.var.user, existing)
     const [row] = await c.var.db
       .update(exercises)
       .set({ archivedAt: null })
       .where(eq(exercises.id, id))
       .returning()
-    return c.json({ exercise: toExercise(row ?? existing) })
+    return c.json({ exercise: await exerciseFor(c.var.db, c.var.user, row ?? existing) })
   })

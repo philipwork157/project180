@@ -1,9 +1,9 @@
-import { type Db, users } from '@project180/db'
-import { isBusinessAdmin, isMember, isStaff, type Me } from '@project180/shared'
+import { type Db, exerciseHides, users } from '@project180/db'
+import { isBusinessAdmin, isMember, isPlatformAdmin, isStaff, type Me } from '@project180/shared'
 import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { forbidden } from './errors'
-import { starterBusinessSql } from './starter'
+import { starterBusinessId, starterBusinessSql } from './starter'
 
 /** The columns every library table (exercises, workouts, programs) shares. */
 export interface LibraryColumns {
@@ -25,9 +25,68 @@ export function inMyBusiness(column: AnySQLiteColumn, user: Me) {
   return isMember(user.role) ? sql`${column} = ${starterBusinessSql}` : sql`0`
 }
 
+/**
+ * Exercises a person can use: the shared library (the starter business's rows, read live by
+ * every business, so new exercises and photos reach everyone at once) plus their own
+ * business's private ones. People on their own and the platform admin (who looks after the
+ * shared library) have no business, so they get the shared library only.
+ */
+export function exerciseScope(column: AnySQLiteColumn, user: Me) {
+  if (user.businessId !== null)
+    return or(eq(column, user.businessId), sql`${column} = ${starterBusinessSql}`)
+  return isMember(user.role) || isPlatformAdmin(user.role)
+    ? sql`${column} = ${starterBusinessSql}`
+    : sql`0`
+}
+
+/** Leaves out shared exercises this person's business has hidden (pick lists, never history). */
+export function notHidden(idColumn: AnySQLiteColumn, user: Me) {
+  if (user.businessId === null) return undefined
+  return sql`${idColumn} not in (select ${exerciseHides.exerciseId} from ${exerciseHides} where ${exerciseHides.businessId} = ${user.businessId})`
+}
+
+/**
+ * Who may change an exercise. Shared ones (the starter business's): the platform admin, and the
+ * starter business's own staff (by the usual rules). Everyone else uses Customise to get their
+ * own copy. Private ones: their creator, or an owner of that business.
+ */
+export function canEditExercise(
+  user: Me,
+  row: { createdBy: number; businessId: number | null },
+  starterId: number | null,
+) {
+  const shared = row.businessId !== null && row.businessId === starterId
+  if (isPlatformAdmin(user.role)) return shared
+  if (shared && user.businessId !== starterId) return false
+  if (row.createdBy === user.id) return true
+  return (
+    isBusinessAdmin(user.role) && user.businessId !== null && row.businessId === user.businessId
+  )
+}
+
+export async function assertCanEditExercise(
+  db: Db,
+  user: Me,
+  row: { createdBy: number; businessId: number | null },
+) {
+  const starterId = await starterBusinessId(db)
+  if (canEditExercise(user, row, starterId)) return
+  forbidden(
+    row.businessId === starterId
+      ? 'This is in the shared library. Customise it to make your own copy.'
+      : 'Only its creator can change this',
+  )
+}
+
 /** Client copies a user may see: their own, or (coaches) their clients'. */
 function copiesFor(table: LibraryColumns, user: Me) {
   if (!table.clientId) return undefined
+  // Owners: every client's copies in their business, whoever coaches them (to see, see canCoach).
+  if (isBusinessAdmin(user.role) && user.businessId !== null)
+    return or(
+      eq(table.clientId, user.id),
+      sql`${table.clientId} in (select ${users.id} from ${users} where ${users.coachId} = ${user.id} or (${users.businessId} = ${user.businessId} and ${users.role} = 'member'))`,
+    )
   if (isStaff(user.role)) {
     return or(
       eq(table.clientId, user.id),
@@ -39,7 +98,8 @@ function copiesFor(table: LibraryColumns, user: Me) {
 
 /**
  * Library rows a user may see. The library is for staff only:
- * - staff see every exercise in their own business's library;
+ * - staff see every exercise in the shared library plus their own business's private ones
+ *   (the platform admin: the shared library only);
  * - workouts and programs are private, owners included: staff see the ones they made, plus
  *   the personal copies of the clients they coach themselves (never another coach's clients');
  * - clients see only the personal copies made for them (through their plan), never the library.
@@ -53,8 +113,8 @@ export function visibleTo(table: LibraryColumns, user: Me, archived: boolean | '
         ? isNotNull(table.archivedAt)
         : isNull(table.archivedAt)
   if (!table.clientId)
-    return isStaff(user.role) && table.businessId
-      ? and(state, inMyBusiness(table.businessId, user))
+    return (isStaff(user.role) || isPlatformAdmin(user.role)) && table.businessId
+      ? and(state, exerciseScope(table.businessId, user))
       : and(state, sql`0`)
   // Your own library items, by who made them. A client's copy is never reached that way: the
   // coach who assigned it keeps created_by after the client moves to another coach, so copies

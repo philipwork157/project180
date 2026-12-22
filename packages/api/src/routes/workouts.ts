@@ -7,6 +7,7 @@ import {
   workouts,
 } from '@project180/db'
 import {
+  kindInput,
   type Me,
   type MuscleGroup,
   type WorkoutDetail,
@@ -15,6 +16,7 @@ import {
   type WorkoutGroup,
   type WorkoutSummary,
   workoutInput,
+  workoutKind,
 } from '@project180/shared'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -45,6 +47,7 @@ export async function loadWorkoutExercises(
         exerciseName: exercises.name,
         muscleGroup: exercises.muscleGroup,
         trackingType: exercises.trackingType,
+        category: exercises.category,
         instructions: exercises.instructions,
         imageKey: exercises.imageKey,
         videoUrl: exercises.videoUrl,
@@ -107,20 +110,26 @@ export async function loadWorkoutGroups(
   return result
 }
 
-/** Names of the clients that personal copies belong to. */
-export async function clientNames(db: Db, ids: Array<number | null>): Promise<Map<number, string>> {
+/** Names (and coaches) of the clients that personal copies belong to. */
+export async function clientNames(
+  db: Db,
+  ids: Array<number | null>,
+): Promise<Map<number, { name: string; coachId: number | null }>> {
   const unique = [...new Set(ids.filter((v): v is number => v !== null))]
   if (unique.length === 0) return new Map()
   const rows = await inChunks(unique, (ids) =>
-    db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ids)),
+    db
+      .select({ id: users.id, name: users.name, coachId: users.coachId })
+      .from(users)
+      .where(inArray(users.id, ids)),
   )
-  return new Map(rows.map((r) => [r.id, r.name]))
+  return new Map(rows.map((r) => [r.id, { name: r.name, coachId: r.coachId }]))
 }
 
 function toSummary(
   r: WorkoutRow,
   items: WorkoutExerciseItem[],
-  names: Map<number, string>,
+  names: Map<number, { name: string; coachId: number | null }>,
 ): WorkoutSummary {
   return {
     id: r.id,
@@ -129,10 +138,12 @@ function toSummary(
     estimatedMinutes: r.estimatedMinutes,
     createdBy: r.createdBy,
     clientId: r.clientId,
-    clientName: r.clientId !== null ? (names.get(r.clientId) ?? null) : null,
+    clientName: r.clientId !== null ? (names.get(r.clientId)?.name ?? null) : null,
+    clientCoachId: r.clientId !== null ? (names.get(r.clientId)?.coachId ?? null) : null,
     sourceWorkoutId: r.sourceWorkoutId,
     exerciseCount: items.length,
     muscleGroups: [...new Set(items.map((i) => i.muscleGroup))] as MuscleGroup[],
+    kind: workoutKind(items.map(kindInput), { name: r.name }),
     archived: r.archivedAt !== null,
     updatedAt: r.updatedAt.toISOString(),
   }

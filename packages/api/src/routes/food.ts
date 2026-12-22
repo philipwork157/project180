@@ -66,6 +66,7 @@ import { barcodeProviders, lookupBarcode } from '../barcode'
 import { searchFoods, searchProviders } from '../barcode/search'
 import { insertMany, runAll } from '../batch'
 import { loadBurn, weightOn } from '../burn'
+import { claudeAnswered } from '../claude'
 import { type ClaudeMeter, recordClaudeCall } from '../claude-calls'
 import type { AppEnv, Bindings } from '../env'
 import { conflict, notFound, parseBody, parseId, parseQuery } from '../errors'
@@ -80,7 +81,13 @@ import {
 } from '../food-photo'
 import { latestWeight, savePlanSettings, weighInToday } from '../profiles'
 import { withinLimit } from '../rate-limit'
-import { claudeFeature, foodPhotoSettings, foodPhotosAvailable, photoLimitFor } from '../settings'
+import {
+  assertClaudeBudget,
+  claudeFeature,
+  foodPhotoSettings,
+  foodPhotosAvailable,
+  photoLimitFor,
+} from '../settings'
 
 /** The longest range one summary may cover (a quarter). */
 const MAX_RANGE_DAYS = 92
@@ -617,7 +624,9 @@ export const meFoodRoutes = new Hono<AppEnv>()
       const draft = await estimateFoodText(c.env, text, meter)
       return c.json<{ draft: FoodPhotoDraft }>({ draft: { ...draft, photosLeft } })
     } catch (err) {
-      await releasePhoto(db, user.id, date)
+      // Given back only when Claude never answered: a reply that was cut off or the wrong
+      // shape was still paid for, so it counts (or bad photos could make unlimited paid calls).
+      if (!claudeAnswered(meter)) await releasePhoto(db, user.id, date)
       throw err
     } finally {
       await recordClaudeCall(db, user.id, 'food_photo', meter)
@@ -693,7 +702,9 @@ export const meFoodRoutes = new Hono<AppEnv>()
       )
       return c.json<{ draft: FoodPhotoDraft }>({ draft: { ...draft, photosLeft } })
     } catch (err) {
-      await releasePhoto(db, user.id, date)
+      // Given back only when Claude never answered: a reply that was cut off or the wrong
+      // shape was still paid for, so it counts (or bad photos could make unlimited paid calls).
+      if (!claudeAnswered(meter)) await releasePhoto(db, user.id, date)
       throw err
     } finally {
       await recordClaudeCall(db, user.id, 'food_photo', meter)
@@ -717,6 +728,7 @@ async function claimEstimate(db: Db, env: Bindings, user: Me) {
     throw new HTTPException(403, {
       message: 'Food estimates are switched off for you. Type it in instead.',
     })
+  await assertClaudeBudget(db)
   const date = todayIn(user.timezone)
   const photosLeft = await claimPhoto(db, user.id, date, perDay)
   return { feature, date, photosLeft }

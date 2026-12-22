@@ -10,7 +10,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 // its own Worker that mounts the same API and binds the same D1 database as the app.
 //
 // Locally, only the phone app runs the Workers runtime (one process may hold the
-// local database), so the admin dev server forwards /api to it on :5173.
+// local database), so the admin dev server forwards /api to it on :4180.
 // `vite build --mode dev` (the dev site) installs as "P180 Admin Dev", with a DEV badge under
 // the ADMIN one on its icons (public/icons/dev), so it's never mixed up with the real one.
 export default defineConfig(({ command, mode }) => {
@@ -18,11 +18,11 @@ export default defineConfig(({ command, mode }) => {
   const icons = dev ? '/icons/dev' : '/icons'
   return {
     server: {
-      port: 5174,
+      port: 4181,
       strictPort: true,
       // Tagged as the admin so the API uses the admin's own sign-in cookie, not the app's.
       proxy: {
-        '/api': { target: 'http://localhost:5173', headers: { 'x-project180-app': 'admin' } },
+        '/api': { target: 'http://localhost:4180', headers: { 'x-project180-app': 'admin' } },
       },
     },
     plugins: [

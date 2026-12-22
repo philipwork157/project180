@@ -18,6 +18,7 @@ import {
   type Role,
 } from '@project180/shared'
 import { eq, inArray } from 'drizzle-orm'
+import { assertWithinSpendCap, claudeSpendThisMonth } from './claude-calls'
 import type { Bindings } from './env'
 import { foodPhotosConfigured } from './food-photo'
 
@@ -26,6 +27,7 @@ const LEGACY_SWITCH: Record<ClaudeFeature, string> = {
   food_photo: 'food_photos',
   workout_builder: 'workout_builder',
   program_builder: 'workout_builder',
+  exercise_builder: 'workout_builder',
 }
 const claudeKey = (feature: ClaudeFeature, part: 'enabled' | 'model' | 'limit') =>
   `claude.${feature}.${part}`
@@ -75,7 +77,11 @@ export async function claudeConfig(db: Db, env: Bindings): Promise<ClaudeConfig>
       updatedAt: times.length ? new Date(Math.max(...times)).toISOString() : null,
     }
   })
-  return { configured: foodPhotosConfigured(env), features }
+  const [monthlyCapUsd, spentThisMonthMicros] = await Promise.all([
+    claudeMonthlyCapUsd(db),
+    claudeSpendThisMonth(db),
+  ])
+  return { configured: foodPhotosConfigured(env), features, monthlyCapUsd, spentThisMonthMicros }
 }
 
 /** One feature's settings. */
@@ -87,6 +93,30 @@ export async function claudeFeature(
   const config = await claudeConfig(db, env)
   const f = config.features.find((x) => x.feature === feature) as ClaudeFeatureConfig
   return { ...f, configured: config.configured }
+}
+
+const MONTHLY_CAP_KEY = 'claude.monthlyCapUsd'
+
+/** The platform-wide monthly Claude ceiling in US dollars (0 = none). */
+export async function claudeMonthlyCapUsd(db: Db): Promise<number> {
+  const [row] = await db
+    .select({ value: appSettings.value })
+    .from(appSettings)
+    .where(eq(appSettings.key, MONTHLY_CAP_KEY))
+  const n = Number(row?.value ?? 0)
+  return Number.isInteger(n) && n > 0 ? n : 0
+}
+
+export async function setClaudeMonthlyCap(db: Db, usd: number, userId: number) {
+  await setSetting(db, MONTHLY_CAP_KEY, String(usd), userId)
+}
+
+/**
+ * Before any Claude call: 403 once this month's spend reached the platform admin's ceiling, so
+ * every feature pauses for everyone.
+ */
+export async function assertClaudeBudget(db: Db) {
+  await assertWithinSpendCap(db, (await claudeMonthlyCapUsd(db)) * 1_000_000)
 }
 
 /** The platform admin changes one feature. */

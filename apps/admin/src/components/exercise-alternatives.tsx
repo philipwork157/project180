@@ -64,7 +64,8 @@ export function ExerciseAlternatives({ exercise }: { exercise: Exercise }) {
   const full = ids.length >= MAX_ALTERNATIVES
   const candidates = searchSwaps(
     { exerciseId: exercise.id, muscleGroup: exercise.muscleGroup },
-    library.data ?? [],
+    // Hidden ones stay out; a shared exercise can only suggest other shared ones.
+    (library.data ?? []).filter((e) => !e.hidden && (!exercise.shared || e.shared)),
     search,
     { exclude: ids, limit: 8 },
   )

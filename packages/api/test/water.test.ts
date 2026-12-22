@@ -42,33 +42,38 @@ describe('water', () => {
     expect((await call<Json>(`/me/water?date=${DAY}`, { cookie: admin })).data.water.ml).toBe(500)
   })
 
-  it('the coach sets a goal, the client can change it, and either can clear it', async () => {
+  it('the coach’s goal is locked for the client; without one, the client sets their own', async () => {
     const { admin, member } = await setupHousehold()
     const me = (await call<Json>('/me', { cookie: member })).data.user
+    const mine = (goalMl: number | null) =>
+      call('/me/water/goal', { method: 'PUT', cookie: member, body: { goalMl } })
+
+    // On their own goal: rounded, changed and cleared by the client.
+    expect((await mine(2510)).status).toBe(200)
+    const seen = await call<Json>(`/admin/users/${me.id}/water?date=${DAY}`, { cookie: admin })
+    expect(seen.data.water).toMatchObject({ goalMl: 2500, goalLocked: false })
+    expect((await mine(null)).status).toBe(200)
+    expect((await mine(50)).status).toBe(400)
+
     const set = await call<Json>(`/admin/users/${me.id}/water/goal`, {
       method: 'PUT',
       cookie: admin,
       body: { goalMl: 3000 },
     })
     expect(set.data.goalMl).toBe(3000)
-    expect((await call<Json>(`/me/water?date=${DAY}`, { cookie: member })).data.water.goalMl).toBe(
-      3000,
-    )
+    expect(
+      (await call<Json>(`/me/water?date=${DAY}`, { cookie: member })).data.water,
+    ).toMatchObject({ goalMl: 3000, goalLocked: true })
+    expect((await mine(2000)).status).toBe(403)
+    expect((await mine(null)).status).toBe(403)
 
-    await call('/me/water/goal', { method: 'PUT', cookie: member, body: { goalMl: 2510 } })
-    const seen = await call<Json>(`/admin/users/${me.id}/water?date=${DAY}`, { cookie: admin })
-    expect(seen.data.water.goalMl).toBe(2500)
-
-    await call('/me/water/goal', { method: 'PUT', cookie: member, body: { goalMl: null } })
-    expect((await call<Json>(`/me/water?date=${DAY}`, { cookie: member })).data.water.goalMl).toBe(
-      null,
-    )
-    const silly = await call('/me/water/goal', {
+    // The coach clears it: the client's to set again.
+    await call(`/admin/users/${me.id}/water/goal`, {
       method: 'PUT',
-      cookie: member,
-      body: { goalMl: 50 },
+      cookie: admin,
+      body: { goalMl: null },
     })
-    expect(silly.status).toBe(400)
+    expect((await mine(2000)).status).toBe(200)
   })
 
   it('only ever shows and changes your own water', async () => {

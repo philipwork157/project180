@@ -1,5 +1,12 @@
 import { expect, type Locator, type Page, test } from '@playwright/test'
-import { BASE_URL, expectLooksRight, freezeClock, readRun, VISUAL_STATE } from '../support'
+import {
+  BASE_URL,
+  expectLooksRight,
+  freezeClock,
+  readRun,
+  startConditioningWorkout,
+  VISUAL_STATE,
+} from '../support'
 
 // Every main screen of a client with a fresh program, on a phone and a laptop, light and dark.
 // The four screenshot projects share this client, so these tests only look: anything they
@@ -71,5 +78,40 @@ test('the workout screen @visual', async ({ page }) => {
       headers: { origin: BASE_URL },
     })
     expect(res.ok(), await res.text()).toBe(true)
+  }
+})
+
+test('AMRAP and for-time blocks, and the AMRAP timer @visual', async ({ browser }, info) => {
+  const w = await startConditioningWorkout(info.project.name)
+  const { viewport, colorScheme, deviceScaleFactor, isMobile, hasTouch, userAgent } =
+    info.project.use
+  const context = await browser.newContext({
+    storageState: w.storageState,
+    viewport,
+    colorScheme,
+    deviceScaleFactor,
+    isMobile,
+    hasTouch,
+    userAgent,
+  })
+  const page = await context.newPage()
+  try {
+    await freezeClock(page)
+    await page.goto(`/workout/${w.sessionId}`)
+    await expect(page.getByRole('heading', { level: 1, name: w.name })).toBeVisible()
+    // The exercise names carry this project's tag: cover them so all four looks compare alike.
+    const names = page.getByText(/^E2E /)
+    await expectLooksRight(page, 'workout-conditioning', { mask: [names] })
+    await page.getByRole('button', { name: 'Start timer' }).first().click()
+    const timer = page.getByRole('dialog', { name: /AMRAP timer$/ })
+    // The clock is frozen, so it stays on "Get ready 5".
+    await expect(timer.getByText('Get ready')).toBeVisible()
+    await expectLooksRight(page, 'workout-amrap-timer', {
+      fullPage: false,
+      mask: [timer.locator('li').filter({ hasText: 'E2E' }), timer.getByText(/· AMRAP$/)],
+    })
+  } finally {
+    await context.close()
+    await w.discard()
   }
 })

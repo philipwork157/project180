@@ -44,14 +44,18 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useRef, useState } from 'react'
 import { SearchInput, Segmented, Toolbar } from './controls'
 import { ExerciseAlternatives } from './exercise-alternatives'
 import { BuildExercisesWithClaude } from './exercise-builder'
 import { ExercisePhotos, ExerciseThumb } from './exercise-photo'
 import { ExerciseVideo } from './exercise-video'
 import { PageHeader } from './page-header'
+import { Pager } from './pager'
 import { VideoButton } from './video-dialog'
+
+/** Rows drawn at a time: the library has hundreds, far too many for one page on a phone. */
+const PAGE_SIZE = 50
 
 /**
  * The exercise library. For a business: the shared library (read-only: Customise makes your own
@@ -99,6 +103,18 @@ export function ExercisesPage({ platform = false }: { platform?: boolean }) {
   const forTypes = list.filter((e) => byGroup(e) && bySearch(e) && byPhoto(e))
   const forGroups = list.filter((e) => byCategory(e) && bySearch(e) && byPhoto(e))
   const forPhotos = list.filter((e) => byGroup(e) && byCategory(e) && bySearch(e))
+  // Any other search or filter starts at page 1 again.
+  const filters = [view, source, search, group, category, photo].join('|')
+  const [paging, setPaging] = useState({ filters, page: 1 })
+  const lastPage = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
+  const page = paging.filters === filters ? Math.min(paging.page, lastPage) : 1
+  const listTop = useRef<HTMLDivElement>(null)
+  const goToPage = (next: number) => {
+    setPaging({ filters, page: next })
+    listTop.current?.scrollIntoView({ block: 'start' })
+  }
+  // Only the shared library's own staff can change shared exercises: theirs reach everyone.
+  const buildsShared = (active.data ?? []).some((e) => e.shared && e.canEdit)
   const groupCount = (g: MuscleGroup) => forGroups.filter((e) => e.muscleGroup === g).length
   const withPhotos = shown.filter(hasPhoto).length
 
@@ -189,7 +205,7 @@ export function ExercisesPage({ platform = false }: { platform?: boolean }) {
         }
         action={
           <div className="flex flex-wrap gap-3">
-            {!platform && <BuildExercisesWithClaude />}
+            {!platform && <BuildExercisesWithClaude shared={buildsShared} />}
             <Button icon={<Plus className="size-5" aria-hidden />} onClick={openNew}>
               {platform ? 'New shared exercise' : 'New exercise'}
             </Button>
@@ -271,7 +287,10 @@ export function ExercisesPage({ platform = false }: { platform?: boolean }) {
           />
         ))}
       </div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div
+        ref={listTop}
+        className="mb-4 flex scroll-mt-20 flex-wrap items-center justify-between gap-3"
+      >
         <p className="font-semibold text-[14px] text-ink-muted" aria-live="polite">
           Showing <span className="font-bold text-ink">{shown.length}</span>{' '}
           {group ? `${MUSCLE_GROUP_LABELS[group].toLowerCase()} ` : ''}
@@ -332,7 +351,7 @@ export function ExercisesPage({ platform = false }: { platform?: boolean }) {
             <span className="sr-only">Actions</span>
           </div>
           <ul className="divide-y divide-border">
-            {shown.map((ex) => (
+            {shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((ex) => (
               <li
                 key={ex.id}
                 className={cn(
@@ -451,6 +470,13 @@ export function ExercisesPage({ platform = false }: { platform?: boolean }) {
               </li>
             ))}
           </ul>
+          <Pager
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={shown.length}
+            noun="exercises"
+            onPage={goToPage}
+          />
         </Card>
       )}
 

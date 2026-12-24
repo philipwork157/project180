@@ -103,7 +103,7 @@ export function WaterCard({ water, isToday }: { water: WaterDay; isToday: boolea
           <Button
             key={ml}
             variant="secondary"
-            className="min-w-0 flex-1"
+            className="min-w-0 flex-1 whitespace-nowrap px-2 sm:px-5"
             icon={<Droplet className="size-4 text-steel-text" aria-hidden />}
             onClick={() =>
               add.mutate({

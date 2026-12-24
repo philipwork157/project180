@@ -4,6 +4,7 @@ import { Button, Chip, ConfirmDialog, cn, Drawer, toast } from '@project180/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftRight, Ban, Check, Square, TrendingUp } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useCanChange } from './can-change'
 import { FeedbackBar } from './workout-feedback'
 
 const LABEL = 'font-extrabold text-[11px] text-ink-muted uppercase tracking-[0.08em]'
@@ -65,6 +66,7 @@ function WorkoutReview({
   sessionId: number
   clientName: string
 }) {
+  const canChange = useCanChange()
   const query = useQuery(clientWorkoutQuery(userId, sessionId))
   const s = query.data?.session
   const feedback = query.data?.feedback ?? []
@@ -151,7 +153,9 @@ function WorkoutReview({
             <p className="mt-1 whitespace-pre-line text-[14px]">{s.notes}</p>
           </div>
         )}
-        {live && <CancelWorkout userId={userId} sessionId={s.id} clientName={clientName} />}
+        {live && canChange && (
+          <CancelWorkout userId={userId} sessionId={s.id} clientName={clientName} />
+        )}
         <div className="border-border border-t pt-3">
           <FeedbackBar
             userId={userId}

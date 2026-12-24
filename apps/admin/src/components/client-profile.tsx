@@ -50,6 +50,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, Mars, NotebookPen, Pencil, Ruler, Scale, Target, Venus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useCanChange } from './can-change'
 
 export interface ProfileDraft {
   phone: string
@@ -586,6 +587,7 @@ function daysUntil(date: string) {
 
 /** Goals and body basics at a glance on a person's card, with Edit. */
 export function ProfileSummary({ userId, name }: { userId: number; name: string }) {
+  const canChange = useCanChange()
   const profile = useQuery(clientProfileQuery(userId))
   const [editing, setEditing] = useState(false)
   const p = profile.data
@@ -647,16 +649,18 @@ export function ProfileSummary({ userId, name }: { userId: number; name: string 
             </div>
           )}
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={<Pencil className="size-4" aria-hidden />}
-          className="-my-1 shrink-0 max-sm:px-2"
-          onClick={() => setEditing(true)}
-        >
-          {/* Phones: just the pencil, so the goals get the width. */}
-          <span className="max-sm:sr-only">{empty ? 'Add' : 'Edit'}</span>
-        </Button>
+        {canChange && (
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Pencil className="size-4" aria-hidden />}
+            className="-my-1 shrink-0 max-sm:px-2"
+            onClick={() => setEditing(true)}
+          >
+            {/* Phones: just the pencil, so the goals get the width. */}
+            <span className="max-sm:sr-only">{empty ? 'Add' : 'Edit'}</span>
+          </Button>
+        )}
       </div>
       {facts.length > 0 && (
         <ul className="flex flex-wrap gap-x-5 gap-y-1.5 pl-7 font-semibold text-[13px] [&_svg]:size-3.5 [&_svg]:text-ink-muted">
@@ -698,6 +702,7 @@ const birthLabel = (iso: string) =>
  * the Profile & access tab, so nothing is only visible inside the drawer.
  */
 export function ProfileDetails({ userId, name }: { userId: number; name: string }) {
+  const canChange = useCanChange()
   const profile = useQuery(clientProfileQuery(userId))
   const [editing, setEditing] = useState(false)
   const p = profile.data
@@ -747,14 +752,16 @@ export function ProfileDetails({ userId, name }: { userId: number; name: string 
             Body basics and goals. Used for their daily calories and shown to them in the app.
           </p>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<Pencil className="size-4" aria-hidden />}
-          onClick={() => setEditing(true)}
-        >
-          Edit
-        </Button>
+        {canChange && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Pencil className="size-4" aria-hidden />}
+            onClick={() => setEditing(true)}
+          >
+            Edit
+          </Button>
+        )}
       </div>
       {groups.map((g) => (
         <section key={g.title} className="flex flex-col gap-4 border-border border-t pt-5">

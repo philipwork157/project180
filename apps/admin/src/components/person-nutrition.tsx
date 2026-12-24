@@ -62,6 +62,7 @@ import {
   Target,
 } from 'lucide-react'
 import { type ChangeEvent, useState } from 'react'
+import { useCanChange } from './can-change'
 import { ACTIVITY_OPTIONS, SEX_OPTIONS } from './client-profile'
 import { WaterRow } from './person-water'
 import { SettingTile, TileValue } from './setting-tile'
@@ -94,6 +95,7 @@ function averageDay(days: FoodDayTotals[]) {
  * Rows open the day's foods; the button sets their daily targets.
  */
 export function NutritionCard({ userId, name }: { userId: number; name: string }) {
+  const canChange = useCanChange()
   // Everyone here is on Johannesburg time; the server answers with their own "today" too.
   const today = todayIn('Africa/Johannesburg')
   const from = addDays(today, -(DAYS - 1))
@@ -133,7 +135,7 @@ export function NutritionCard({ userId, name }: { userId: number; name: string }
         <PhotoLimitRow userId={userId} name={name} />
       </div>
 
-      {targets && needsRecalc(targets.basisWeightKg, latestKg) && (
+      {canChange && targets && needsRecalc(targets.basisWeightKg, latestKg) && (
         <div className="flex flex-wrap items-center gap-3 rounded-md bg-sand/20 p-4">
           <RefreshCw className="size-5 shrink-0 text-sand-text" aria-hidden />
           <p className="min-w-0 flex-1 basis-56 text-[14px]">
@@ -175,7 +177,11 @@ export function NutritionCard({ userId, name }: { userId: number; name: string }
                   targets={targets}
                   heading="Where their calories came from"
                   shareOf="their calories"
-                  noTargetsText="No daily targets yet. Set them to see how they compare."
+                  noTargetsText={
+                    canChange
+                      ? 'No daily targets yet. Set them to see how they compare.'
+                      : 'No daily targets yet.'
+                  }
                 />
               </div>
               <div className="rounded-md border border-border p-4 md:p-5">
@@ -238,6 +244,7 @@ function TargetsTile({
   onEdit: () => void
   className?: string
 }) {
+  const canChange = useCanChange()
   if (targets === undefined)
     return <div className={cn('h-44 animate-pulse rounded-md bg-surface-raised', className)} />
   if (!targets)
@@ -247,15 +254,18 @@ function TargetsTile({
         title="Daily targets"
         className={className}
         action={
-          <Button size="sm" onClick={onEdit}>
-            Set targets
-          </Button>
+          canChange && (
+            <Button size="sm" onClick={onEdit}>
+              Set targets
+            </Button>
+          )
         }
       >
         <p className="font-semibold text-[15px] text-ink-muted">None yet</p>
         <p className="text-[13px] text-ink-muted">
-          Work them out from {firstNameOf(name)}’s body and goal, or type the numbers in. They see
-          them on their Fuel tab.
+          {canChange
+            ? `Work them out from ${firstNameOf(name)}’s body and goal, or type the numbers in. They see them on their Fuel tab.`
+            : `${firstNameOf(name)}’s coach sets them.`}
         </p>
       </SettingTile>
     )
@@ -270,14 +280,16 @@ function TargetsTile({
       title="Daily targets"
       className={className}
       action={
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<Pencil className="size-4" aria-hidden />}
-          onClick={onEdit}
-        >
-          Edit
-        </Button>
+        canChange && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Pencil className="size-4" aria-hidden />}
+            onClick={onEdit}
+          >
+            Edit
+          </Button>
+        )
       }
     >
       <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
@@ -852,6 +864,7 @@ function PlanResult({
 
 /** How many food photos this client may take a day, and a way to change it for them. */
 function PhotoLimitRow({ userId, name }: { userId: number; name: string }) {
+  const canChange = useCanChange()
   const limit = useQuery(personPhotoLimitQuery(userId))
   const [open, setOpen] = useState(false)
   const l = limit.data
@@ -863,6 +876,7 @@ function PhotoLimitRow({ userId, name }: { userId: number; name: string }) {
       iconClass="bg-surface text-ink-muted"
       title="Food photos"
       action={
+        canChange &&
         !owner && (
           <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
             Change

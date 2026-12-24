@@ -19,9 +19,10 @@ const EXAMPLES = [
 
 /**
  * "Build with Claude" on the Exercises page: shown when building exercises with Claude is on
- * and the site has a Claude key. It only adds new exercises, private to your business.
+ * and the site has a Claude key. It only adds new exercises: private to your business, or for the
+ * shared library's own staff (`shared`), for every business.
  */
-export function BuildExercisesWithClaude() {
+export function BuildExercisesWithClaude({ shared = false }: { shared?: boolean }) {
   const available = useExerciseBuilder()
   const [open, setOpen] = useState(false)
   if (!available) return null
@@ -40,7 +41,7 @@ export function BuildExercisesWithClaude() {
         title="Build exercises with Claude"
         description="Name the exercises or describe what you need. Claude fills in the details; you check and change them in the exercise drawer."
       >
-        {open && <ExerciseBuilderForm onClose={() => setOpen(false)} />}
+        {open && <ExerciseBuilderForm shared={shared} onClose={() => setOpen(false)} />}
       </Drawer>
     </>
   )
@@ -59,8 +60,11 @@ export function ExerciseBuilderForm({
   initialPrompt = '',
   onClose,
   doneLabel = 'Done',
+  shared = false,
 }: {
   initialPrompt?: string
+  /** You build for the shared library: new exercises reach every business. */
+  shared?: boolean
   onClose: () => void
   doneLabel?: string
 }) {
@@ -164,8 +168,9 @@ export function ExerciseBuilderForm({
       )}
       <p className="text-[13px] text-ink-muted">
         Your description and the names of your exercises are sent to Claude. Nothing about your
-        clients is. It only adds new exercises, private to your business; nothing you already have
-        changes. Names your library already has are skipped.
+        clients is. It only adds new exercises,{' '}
+        {shared ? 'shared with every business straight away' : 'private to your business'}; nothing
+        you already have changes. Names your library already has are skipped.
       </p>
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Button variant="ghost" onClick={onClose} disabled={build.isPending}>
@@ -209,7 +214,11 @@ function ExerciseBuildDone({
           <p className="text-[14px] text-ink-muted">
             {n === 0
               ? 'Your library already has everything you asked for.'
-              : 'They’re new in your library, private to your business. Open one under Exercises to add a photo or video, or change anything.'}
+              : `${
+                  result.created.some((e) => e.shared)
+                    ? 'They’re in the shared library now, for every business.'
+                    : 'They’re new in your library, private to your business.'
+                } Open one under Exercises to add a photo or video, or change anything.`}
           </p>
         </div>
       </div>

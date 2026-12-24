@@ -25,6 +25,7 @@ import {
   ArrowLeft,
   CalendarRange,
   ChevronRight,
+  Eye,
   KeyRound,
   MessageCircle,
   UserPlus,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { AssignForm } from '../../components/assign-form'
+import { CanChangeProvider, useCanChange } from '../../components/can-change'
 import { ClientChat } from '../../components/client-chat'
 import { ClientCheckIns } from '../../components/client-check-ins'
 import { ProfileDetails, ProfileSummary } from '../../components/client-profile'
@@ -50,6 +52,8 @@ import { QuickWorkoutsSwitch } from '../../components/quick-workouts-switch'
 
 const TABS = ['overview', 'checkins', 'program', 'progress', 'food', 'chat', 'account'] as const
 export type ClientTab = (typeof TABS)[number]
+/** For another coach or owner: their training, food and habits are their own. */
+const STAFF_TABS: readonly ClientTab[] = ['overview', 'account']
 const TAB_LABELS: Record<ClientTab, string> = {
   overview: 'Overview',
   checkins: 'Check-ins',
@@ -79,7 +83,7 @@ export const Route = createFileRoute('/_dash/clients_/$clientId')({
 function ClientPage() {
   const { me } = Route.useRouteContext()
   const clientId = Number(Route.useParams().clientId)
-  const { tab = 'overview' } = Route.useSearch()
+  const { tab: wanted = 'overview' } = Route.useSearch()
   const navigate = useNavigate()
   const people = useQuery(usersQuery)
   const chats = useQuery(adminChatsQuery)
@@ -117,156 +121,171 @@ function ClientPage() {
   const active = !person.blocked && isActiveNow(person.lastSeenAt, person.signedIn)
   const first = person.name.split(' ')[0] ?? person.name
   const client = !isStaff(person.role)
+  // Owners look at other coaches' clients; only their coach changes their training.
+  const canChange = person.coachId === me.id
+  // Other staff's own training is theirs: only what they've been up to and their account.
+  const tabs = client ? TABS : STAFF_TABS
+  const tab = tabs.includes(wanted) ? wanted : 'overview'
 
   return (
-    <div className="flex flex-col gap-5">
-      <BackLink />
-      <header className="flex flex-wrap items-center gap-4">
-        <span className="relative grid size-14 shrink-0 place-items-center rounded-full bg-brand-soft font-display font-extrabold text-[22px] text-brand-text">
-          {person.name.charAt(0).toUpperCase()}
-          <ActiveDot active={active} className="absolute right-0.5 bottom-0.5" />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="flex flex-wrap items-center gap-2 font-display font-extrabold text-[28px] leading-[34px] tracking-tight">
-            <span className="min-w-0 break-words">{person.name}</span>
-            {!client && (
-              <Chip tone="brand" className="h-6 text-[12px]">
-                {ROLE_LABELS[person.role]}
-              </Chip>
-            )}
-            {person.blocked && (
-              <Chip className="h-6 bg-danger/15 text-[12px] text-danger">Blocked</Chip>
-            )}
-          </h1>
-          <p className="text-[14px] text-ink-muted">
-            {person.blocked
-              ? 'Can’t sign in'
-              : active
-                ? 'Active now'
-                : person.lastSeenAt
-                  ? `Seen ${timeAgo(person.lastSeenAt).toLowerCase()}`
-                  : 'Hasn’t signed in yet'}
-            {person.coachId !== me.id && ` · coached by ${person.coachName ?? 'nobody yet'}`}
-          </p>
-        </div>
-        <div className="flex w-full gap-2 sm:w-auto">
-          {client && (
-            <Button
-              variant="secondary"
-              className="flex-1 sm:flex-none"
-              icon={<MessageCircle className="size-4" aria-hidden />}
-              onClick={() => goTo('chat')}
-            >
-              Message
-            </Button>
-          )}
-          <Button
-            className="flex-1 sm:flex-none"
-            icon={<UserPlus className="size-4" aria-hidden />}
-            onClick={() => setAssigning(true)}
-          >
-            {/* Short on a phone so the two buttons share one line. */}
-            <span className="sm:hidden">Assign</span>
-            <span className="hidden sm:inline">Assign program</span>
-          </Button>
-        </div>
-      </header>
-
-      <nav
-        aria-label={`${first}’s pages`}
-        className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto border-border border-b px-4 md:mx-0 md:px-0"
-      >
-        {TABS.filter((t) => client || (t !== 'chat' && t !== 'checkins')).map((t) => (
-          <Link
-            key={t}
-            to="/clients/$clientId"
-            params={{ clientId: String(clientId) }}
-            search={t === 'overview' ? {} : { tab: t }}
-            aria-current={tab === t ? 'page' : undefined}
-            className={cn(
-              '-mb-px flex h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 font-bold text-[14px] transition',
-              tab === t
-                ? 'border-brand text-ink'
-                : 'border-transparent text-ink-muted hover:text-ink',
-            )}
-          >
-            {TAB_LABELS[t]}
-            {t === 'chat' && unread > 0 && (
-              <span className="tabular grid h-5 min-w-5 place-items-center rounded-pill bg-clay px-1.5 font-extrabold text-[11px] text-on-clay">
-                {unread}
-                <span className="sr-only"> unread</span>
-              </span>
-            )}
-          </Link>
-        ))}
-      </nav>
-
-      {tab === 'overview' && (
-        // Status across the top, then program, food and chat side by side (each with its numbers
-        // showing), then their daily habits and goals. Phones: one column in the same order.
-        <div className="flex flex-col gap-5">
-          <PersonActivityPanel userId={clientId} name={person.name} isMe={false} />
-          <div
-            className={cn(
-              'grid grid-cols-1 items-stretch gap-5 md:grid-cols-2',
-              client && 'xl:grid-cols-3',
-            )}
-          >
-            <ProgramGlance
-              userId={clientId}
-              onOpen={() => goTo('program')}
-              onAssign={() => setAssigning(true)}
-            />
-            <FoodGlance userId={clientId} onOpen={() => goTo('food')} />
+    <CanChangeProvider value={canChange}>
+      <div className="flex flex-col gap-5">
+        <BackLink />
+        <header className="flex flex-wrap items-center gap-4">
+          <span className="relative grid size-14 shrink-0 place-items-center rounded-full bg-brand-soft font-display font-extrabold text-[22px] text-brand-text">
+            {person.name.charAt(0).toUpperCase()}
+            <ActiveDot active={active} className="absolute right-0.5 bottom-0.5" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <h1 className="flex flex-wrap items-center gap-2 font-display font-extrabold text-[28px] leading-[34px] tracking-tight">
+              <span className="min-w-0 break-words">{person.name}</span>
+              {!client && (
+                <Chip tone="brand" className="h-6 text-[12px]">
+                  {ROLE_LABELS[person.role]}
+                </Chip>
+              )}
+              {person.blocked && (
+                <Chip className="h-6 bg-danger/15 text-[12px] text-danger">Blocked</Chip>
+              )}
+            </h1>
+            <p className="text-[14px] text-ink-muted">
+              {person.blocked
+                ? 'Can’t sign in'
+                : active
+                  ? 'Active now'
+                  : person.lastSeenAt
+                    ? `Seen ${timeAgo(person.lastSeenAt).toLowerCase()}`
+                    : 'Hasn’t signed in yet'}
+              {person.coachId !== me.id && ` · coached by ${person.coachName ?? 'nobody yet'}`}
+            </p>
+          </div>
+          <div className="flex w-full gap-2 sm:w-auto">
             {client && (
-              <ShortcutCard
-                className="md:col-span-2 xl:col-span-1"
-                icon={<MessageCircle className="size-5" aria-hidden />}
-                title={unread > 0 ? `${unread} new message${unread === 1 ? '' : 's'}` : 'Chat'}
-                text={
-                  unread > 0
-                    ? `${first} is waiting for a reply.`
-                    : `Send ${first} a message; it reaches their phone.`
-                }
+              <Button
+                variant="secondary"
+                className="flex-1 sm:flex-none"
+                icon={<MessageCircle className="size-4" aria-hidden />}
                 onClick={() => goTo('chat')}
-                highlight={unread > 0}
-              />
+              >
+                Message
+              </Button>
+            )}
+            {canChange && (
+              <Button
+                className="flex-1 sm:flex-none"
+                icon={<UserPlus className="size-4" aria-hidden />}
+                onClick={() => setAssigning(true)}
+              >
+                {/* Short on a phone so the two buttons share one line. */}
+                <span className="sm:hidden">Assign</span>
+                <span className="hidden sm:inline">Assign program</span>
+              </Button>
             )}
           </div>
-          {client && <HabitsCard userId={clientId} name={person.name} />}
-          {client && <ProfileSummary userId={clientId} name={person.name} />}
-        </div>
-      )}
-      {tab === 'checkins' && client && (
-        <ClientCheckIns userId={clientId} name={person.name} onOpenFood={() => goTo('food')} />
-      )}
-      {tab === 'program' && (
-        <PersonProgressPanel
-          userId={clientId}
-          name={person.name}
-          onAssign={() => setAssigning(true)}
-        />
-      )}
-      {tab === 'progress' && <PersonStats userId={clientId} name={person.name} />}
-      {tab === 'food' && <NutritionCard userId={clientId} name={person.name} />}
-      {tab === 'chat' && client && <ClientChat clientId={clientId} name={person.name} me={me} />}
-      {tab === 'account' && (
-        <AccountTab
-          person={person}
-          owner={isBusinessAdmin(me.role)}
-          onDeleted={() => navigate({ to: '/clients' })}
-        />
-      )}
+        </header>
 
-      <Drawer
-        open={assigning}
-        onClose={() => setAssigning(false)}
-        title="Assign a program"
-        description={`For ${person.name}`}
-      >
-        {assigning && <AssignForm key={person.id} userId={person.id} />}
-      </Drawer>
-    </div>
+        {client && !canChange && (
+          <p className="flex items-start gap-3 rounded-md bg-surface-raised p-4 text-[14px] text-ink-muted">
+            <Eye className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              {person.coachName
+                ? `${person.coachName} coaches ${first}. You can look at everything here, chat and manage their account; only ${person.coachName.split(' ')[0]} changes their program, food and habits.`
+                : `${first} has no coach yet. Pick one under Profile & access to give them a program.`}
+            </span>
+          </p>
+        )}
+
+        <nav
+          aria-label={`${first}’s pages`}
+          className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto border-border border-b px-4 md:mx-0 md:px-0"
+        >
+          {tabs.map((t) => (
+            <Link
+              key={t}
+              to="/clients/$clientId"
+              params={{ clientId: String(clientId) }}
+              search={t === 'overview' ? {} : { tab: t }}
+              aria-current={tab === t ? 'page' : undefined}
+              className={cn(
+                '-mb-px flex h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 font-bold text-[14px] transition',
+                tab === t
+                  ? 'border-brand text-ink'
+                  : 'border-transparent text-ink-muted hover:text-ink',
+              )}
+            >
+              {TAB_LABELS[t]}
+              {t === 'chat' && unread > 0 && (
+                <span className="tabular grid h-5 min-w-5 place-items-center rounded-pill bg-clay px-1.5 font-extrabold text-[11px] text-on-clay">
+                  {unread}
+                  <span className="sr-only"> unread</span>
+                </span>
+              )}
+            </Link>
+          ))}
+        </nav>
+
+        {tab === 'overview' && (
+          // Status across the top, then program, food and chat side by side (each with its numbers
+          // showing), then their daily habits and goals. Phones: one column in the same order.
+          <div className="flex flex-col gap-5">
+            <PersonActivityPanel userId={clientId} name={person.name} isMe={false} />
+            {client && (
+              <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3">
+                <ProgramGlance
+                  userId={clientId}
+                  onOpen={() => goTo('program')}
+                  onAssign={() => setAssigning(true)}
+                />
+                <FoodGlance userId={clientId} onOpen={() => goTo('food')} />
+                <ShortcutCard
+                  className="md:col-span-2 xl:col-span-1"
+                  icon={<MessageCircle className="size-5" aria-hidden />}
+                  title={unread > 0 ? `${unread} new message${unread === 1 ? '' : 's'}` : 'Chat'}
+                  text={
+                    unread > 0
+                      ? `${first} is waiting for a reply.`
+                      : `Send ${first} a message; it reaches their phone.`
+                  }
+                  onClick={() => goTo('chat')}
+                  highlight={unread > 0}
+                />
+              </div>
+            )}
+            {client && <HabitsCard userId={clientId} name={person.name} />}
+            {client && <ProfileSummary userId={clientId} name={person.name} />}
+          </div>
+        )}
+        {tab === 'checkins' && client && (
+          <ClientCheckIns userId={clientId} name={person.name} onOpenFood={() => goTo('food')} />
+        )}
+        {tab === 'program' && client && (
+          <PersonProgressPanel
+            userId={clientId}
+            name={person.name}
+            onAssign={() => setAssigning(true)}
+          />
+        )}
+        {tab === 'progress' && client && <PersonStats userId={clientId} name={person.name} />}
+        {tab === 'food' && client && <NutritionCard userId={clientId} name={person.name} />}
+        {tab === 'chat' && client && <ClientChat clientId={clientId} name={person.name} me={me} />}
+        {tab === 'account' && (
+          <AccountTab
+            person={person}
+            owner={isBusinessAdmin(me.role)}
+            onDeleted={() => navigate({ to: '/clients' })}
+          />
+        )}
+
+        <Drawer
+          open={assigning}
+          onClose={() => setAssigning(false)}
+          title="Assign a program"
+          description={`For ${person.name}`}
+        >
+          {assigning && <AssignForm key={person.id} userId={person.id} />}
+        </Drawer>
+      </div>
+    </CanChangeProvider>
   )
 }
 
@@ -292,6 +311,7 @@ function ProgramGlance({
   onOpen: () => void
   onAssign: () => void
 }) {
+  const canChange = useCanChange()
   const query = useQuery(personProgressQuery(userId))
   if (query.isPending) return <div className="h-40 animate-pulse rounded-lg bg-surface" />
   const p = query.data?.progress
@@ -302,9 +322,11 @@ function ProgramGlance({
           Program
         </p>
         <p className="font-bold text-[17px]">No current program</p>
-        <Button size="sm" icon={<UserPlus className="size-4" aria-hidden />} onClick={onAssign}>
-          Assign program
-        </Button>
+        {canChange && (
+          <Button size="sm" icon={<UserPlus className="size-4" aria-hidden />} onClick={onAssign}>
+            Assign program
+          </Button>
+        )}
       </Card>
     )
   const share = p.workoutDays > 0 ? Math.min(1, p.done / p.workoutDays) : 0

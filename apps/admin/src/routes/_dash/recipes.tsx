@@ -41,6 +41,7 @@ import { Archive, ArchiveRestore, ChefHat, Clock, Pencil, Plus, Trash2 } from 'l
 import { type FormEvent, useEffect, useState } from 'react'
 import { SearchInput, Segmented, Toolbar } from '../../components/controls'
 import { PageHeader } from '../../components/page-header'
+import { Pager } from '../../components/pager'
 import { RecipePhotoField, RecipeThumb } from '../../components/recipe-photo'
 
 const ADMIN_PAGE_SIZE = 20
@@ -87,7 +88,6 @@ function RecipesPage() {
   const archivedCount = useQuery(recipePageQuery({ archived: '1', pageSize: 1 }))
   const total = (p?: RecipePage) => (p ? p.counts.adult + p.counts.category.toddler : undefined)
   const shown = list.data?.recipes ?? []
-  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1
   const counts = list.data?.counts
   const canEdit = (r: Recipe) => r.createdBy === me.id || isBusinessAdmin(me.role)
 
@@ -281,39 +281,13 @@ function RecipesPage() {
               )
             })}
           </ul>
-          {pages > 1 && (
-            <nav
-              aria-label="Recipe pages"
-              className="flex flex-col items-center gap-3 border-border border-t px-5 py-3 sm:flex-row sm:justify-between"
-            >
-              <p className="tabular font-semibold text-[13px] text-ink-muted">
-                {(page - 1) * ADMIN_PAGE_SIZE + 1}–
-                {Math.min(list.data?.total ?? 0, page * ADMIN_PAGE_SIZE)} of {list.data?.total}{' '}
-                recipes
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                >
-                  Previous
-                </Button>
-                <span className="tabular min-w-24 text-center font-bold text-[13px]">
-                  Page {page} of {pages}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page >= pages}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            </nav>
-          )}
+          <Pager
+            page={page}
+            pageSize={ADMIN_PAGE_SIZE}
+            total={list.data?.total ?? 0}
+            noun="recipes"
+            onPage={setPage}
+          />
         </Card>
       )}
 

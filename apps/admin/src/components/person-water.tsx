@@ -12,6 +12,7 @@ import { Button, ChoiceChips, Drawer, Field, Input, toast } from '@project180/ui
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Droplet } from 'lucide-react'
 import { useState } from 'react'
+import { useCanChange } from './can-change'
 import { SettingTile, TileValue } from './setting-tile'
 
 const DAYS = 7
@@ -21,6 +22,7 @@ const DAYS = 7
  * way to set the goal. They can change it themselves in the app too.
  */
 export function WaterRow({ userId, name }: { userId: number; name: string }) {
+  const canChange = useCanChange()
   const today = todayIn('Africa/Johannesburg')
   const from = addDays(today, -(DAYS - 1))
   const day = useQuery(personWaterQuery(userId))
@@ -39,9 +41,11 @@ export function WaterRow({ userId, name }: { userId: number; name: string }) {
       iconClass="bg-steel/20 text-steel-text"
       title="Water"
       action={
-        <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
-          {goalMl === null ? 'Set goal' : 'Change'}
-        </Button>
+        canChange && (
+          <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+            {goalMl === null ? 'Set goal' : 'Change'}
+          </Button>
+        )
       }
     >
       {day.isError ? (

@@ -27,6 +27,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, Check, Droplet, Footprints, Pencil, Plus, Sparkles } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useCanChange } from './can-change'
 import { WaterGoalForm } from './person-water'
 
 const KIND_ICON: Record<ChecklistKind, ReactNode> = {
@@ -68,6 +69,7 @@ const dayName = (date: string) =>
  * water and steps count from what they log, and a ticked activity is logged with its calories.
  */
 export function HabitsCard({ userId, name }: { userId: number; name: string }) {
+  const canChange = useCanChange()
   const query = useQuery(personHabitsQuery(userId))
   const [editing, setEditing] = useState<Editing | null>(null)
   const week = query.data
@@ -86,15 +88,17 @@ export function HabitsCard({ userId, name }: { userId: number; name: string }) {
             from what they log; ticking an activity logs it with its calories.
           </p>
         </div>
-        <Button
-          variant="secondary"
-          className="max-sm:w-full"
-          icon={<Plus className="size-4" aria-hidden />}
-          disabled={!week || week.habits.length >= MAX_HABITS}
-          onClick={() => setEditing({ at: 'habit', habit: null })}
-        >
-          Add habit
-        </Button>
+        {canChange && (
+          <Button
+            variant="secondary"
+            className="max-sm:w-full"
+            icon={<Plus className="size-4" aria-hidden />}
+            disabled={!week || week.habits.length >= MAX_HABITS}
+            onClick={() => setEditing({ at: 'habit', habit: null })}
+          >
+            Add habit
+          </Button>
+        )}
       </div>
 
       {query.isError ? (
@@ -133,8 +137,9 @@ export function HabitsCard({ userId, name }: { userId: number; name: string }) {
           </ul>
           {week.habits.length === 0 && (
             <p className="rounded-md bg-surface-raised p-4 text-[14px] text-ink-muted">
-              No habits yet. Add an activity like “Cycle 45 min” on set days, or anything else like
-              “8 hours sleep”, and {first} ticks it off on Today and Fuel.
+              {canChange
+                ? `No habits yet. Add an activity like “Cycle 45 min” on set days, or anything else like “8 hours sleep”, and ${first} ticks it off on Today and Fuel.`
+                : 'No habits yet.'}
             </p>
           )}
         </>
@@ -187,6 +192,7 @@ function GoalRow({
   week: HabitWeek
   onEdit: () => void
 }) {
+  const canChange = useCanChange()
   if (row) return <HabitRow row={row} week={week} onEdit={onEdit} />
   return (
     <li className="flex min-h-16 items-center gap-3 border-border border-t py-3 first:border-t-0">
@@ -199,9 +205,11 @@ function GoalRow({
         {KIND_ICON[kind]}
       </span>
       <p className="min-w-0 flex-1 font-semibold text-[15px] text-ink-muted">{empty}</p>
-      <Button variant="secondary" size="sm" onClick={onEdit}>
-        Set goal
-      </Button>
+      {canChange && (
+        <Button variant="secondary" size="sm" onClick={onEdit}>
+          Set goal
+        </Button>
+      )}
     </li>
   )
 }
@@ -215,6 +223,7 @@ function HabitRow({
   week: HabitWeek
   onEdit: () => void
 }) {
+  const canChange = useCanChange()
   return (
     <li className="flex flex-col gap-3 border-border border-t py-3 first:border-t-0 md:flex-row md:items-center md:gap-5">
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -232,12 +241,14 @@ function HabitRow({
             {row.habit && !row.habit.byCoach ? `${row.schedule} · Added themselves` : row.schedule}
           </p>
         </div>
-        <IconButton
-          label={`Change ${row.title}`}
-          icon={<Pencil aria-hidden />}
-          className="size-11 shrink-0 md:hidden"
-          onClick={onEdit}
-        />
+        {canChange && (
+          <IconButton
+            label={`Change ${row.title}`}
+            icon={<Pencil aria-hidden />}
+            className="size-11 shrink-0 md:hidden"
+            onClick={onEdit}
+          />
+        )}
       </div>
       <div className="flex items-center gap-3 md:gap-4">
         <ol className="flex gap-1 md:gap-1.5" aria-label={`${row.title}, last 7 days`}>
@@ -281,12 +292,14 @@ function HabitRow({
           )}
         </p>
       </div>
-      <IconButton
-        label={`Change ${row.title}`}
-        icon={<Pencil aria-hidden />}
-        className="size-11 shrink-0 max-md:hidden"
-        onClick={onEdit}
-      />
+      {canChange && (
+        <IconButton
+          label={`Change ${row.title}`}
+          icon={<Pencil aria-hidden />}
+          className="size-11 shrink-0 max-md:hidden"
+          onClick={onEdit}
+        />
+      )}
     </li>
   )
 }

@@ -47,6 +47,7 @@ import {
   HelpCircle,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useCanChange } from './can-change'
 import { draftToInput, profileToDraft } from './client-profile'
 
 const TZ = 'Africa/Johannesburg'
@@ -186,16 +187,18 @@ function NextCheckIn({
   onSchedule: () => void
   onFinish: () => void
 }) {
+  const canChange = useCanChange()
   if (loading) return <Card className="h-40 animate-pulse" />
   if (!next)
     return (
       <EmptyState
         icon={<CalendarClock className="size-7" aria-hidden />}
         title="No check-in set"
-        action={<Button onClick={onSchedule}>Set a check-in</Button>}
+        action={canChange && <Button onClick={onSchedule}>Set a check-in</Button>}
       >
-        Pick a date (and how often) to look at {first}’s progress together. They’re reminded and
-        fill in a short form first.
+        {canChange
+          ? `Pick a date (and how often) to look at ${first}’s progress together. They’re reminded and fill in a short form first.`
+          : `${first}’s coach sets their check-ins.`}
       </EmptyState>
     )
   const today = todayIn(TZ)
@@ -233,14 +236,16 @@ function NextCheckIn({
           <Chip dot>Form not filled in yet</Chip>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <Button icon={<Check className="size-4" aria-hidden />} onClick={onFinish}>
-          Mark as done
-        </Button>
-        <Button variant="secondary" onClick={onSchedule}>
-          Change date or repeat
-        </Button>
-      </div>
+      {canChange && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Button icon={<Check className="size-4" aria-hidden />} onClick={onFinish}>
+            Mark as done
+          </Button>
+          <Button variant="secondary" onClick={onSchedule}>
+            Change date or repeat
+          </Button>
+        </div>
+      )}
     </Card>
   )
 }
@@ -388,6 +393,7 @@ function FinishForm({
 
 /** The body goal, changed right here (saved with the rest of their profile). */
 function BodyGoalCard({ userId, first }: { userId: number; first: string }) {
+  const canChange = useCanChange()
   const qc = useQueryClient()
   const profile = useQuery(clientProfileQuery(userId)).data
   const save = useMutation({
@@ -410,23 +416,29 @@ function BodyGoalCard({ userId, first }: { userId: number; first: string }) {
         <h2 className="font-bold text-[17px]">Body goal</h2>
         <p className="text-[14px] text-ink-muted">What the report checks {first} against.</p>
       </div>
-      <Field label="Goal">
-        {(id) => (
-          <Select
-            id={id}
-            value={profile?.bodyGoal ?? ''}
-            disabled={!profile || save.isPending}
-            onChange={(e) => save.mutate((e.target.value || null) as BodyGoal | null)}
-          >
-            <option value="">Not set</option>
-            {BODY_GOALS.map((g) => (
-              <option key={g} value={g}>
-                {BODY_GOAL_LABELS[g]}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
+      {!canChange ? (
+        <p className="font-semibold text-[15px]">
+          {profile?.bodyGoal ? BODY_GOAL_LABELS[profile.bodyGoal] : 'Not set'}
+        </p>
+      ) : (
+        <Field label="Goal">
+          {(id) => (
+            <Select
+              id={id}
+              value={profile?.bodyGoal ?? ''}
+              disabled={!profile || save.isPending}
+              onChange={(e) => save.mutate((e.target.value || null) as BodyGoal | null)}
+            >
+              <option value="">Not set</option>
+              {BODY_GOALS.map((g) => (
+                <option key={g} value={g}>
+                  {BODY_GOAL_LABELS[g]}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
     </Card>
   )
 }
@@ -442,6 +454,7 @@ function Report({
   checkIn: CheckIn | null
   onOpenFood: () => void
 }) {
+  const canChange = useCanChange()
   const pastId = checkIn?.status === 'done' ? checkIn.id : null
   const report = useQuery(checkInReportQuery(userId, pastId))
   const r = report.data
@@ -470,7 +483,7 @@ function Report({
         <TrainingCard report={r} />
         <AnswersCard report={r} first={first} />
       </div>
-      {checkIn && <NotesCard key={checkIn.id} userId={userId} checkIn={checkIn} />}
+      {canChange && checkIn && <NotesCard key={checkIn.id} userId={userId} checkIn={checkIn} />}
     </div>
   )
 }

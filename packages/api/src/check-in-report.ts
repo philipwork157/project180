@@ -3,6 +3,7 @@
 import {
   bodyCheckins,
   checkInAnswers,
+  checkIns,
   type Db,
   foodEntries,
   nutritionTargets,
@@ -20,7 +21,7 @@ import {
   type Meal,
   todayIn,
 } from '@project180/shared'
-import { and, asc, count, desc, eq, gte, lt, lte, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, getTableColumns, gte, lt, lte, sql } from 'drizzle-orm'
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { loadBurn } from './burn'
 import { loadProfile } from './profiles'
@@ -134,7 +135,12 @@ export async function buildCheckInReport(
     loadProfile(db, person.id),
     checkInId === null
       ? Promise.resolve([])
-      : db.select().from(checkInAnswers).where(eq(checkInAnswers.checkInId, checkInId)),
+      : // Only this person's own check-in, whatever id was asked for.
+        db
+          .select(getTableColumns(checkInAnswers))
+          .from(checkInAnswers)
+          .innerJoin(checkIns, eq(checkIns.id, checkInAnswers.checkInId))
+          .where(and(eq(checkInAnswers.checkInId, checkInId), eq(checkIns.clientId, person.id))),
   ])
 
   const days = daysBetween(from, to) + 1

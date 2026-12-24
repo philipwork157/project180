@@ -86,24 +86,37 @@ export async function sendGoalReminders(env: Bindings, db: Db, now = new Date())
     ),
   ])
 
+  // Looked up by person and day, so a big list stays quick.
+  const key = (r: { userId: number; date: string }) => `${r.userId}:${r.date}`
+  const waterOf = new Map(water.map((w) => [key(w), Number(w.ml)]))
+  const stepsOf = new Map(steps.map((s) => [key(s), s.steps]))
+  const habitsOf = new Map<number, HabitDay['habits']>()
+  const ticksOf = new Map<string, HabitDay['ticks']>()
+
   // People by how many goals they have left, so each push says how many ("3 goals…").
   const byLeft = new Map<number, number[]>()
+  for (const { userId, ...h } of list) {
+    const mine = habitsOf.get(userId) ?? []
+    mine.push({ ...h, since: dayOf.get(userId) ?? '', byCoach: false })
+    habitsOf.set(userId, mine)
+  }
+  for (const t of ticks) {
+    const mine = ticksOf.get(key(t)) ?? []
+    mine.push({ habitId: t.habitId, minutes: null })
+    ticksOf.set(key(t), mine)
+  }
   for (const p of candidates) {
     const date = dayOf.get(p.id) ?? ''
     const day: HabitDay = {
       date,
       waterGoalMl: p.waterGoalMl,
-      waterMl: Number(water.find((w) => w.userId === p.id && w.date === date)?.ml ?? 0),
+      waterMl: waterOf.get(`${p.id}:${date}`) ?? 0,
       waterFilled: false,
       stepGoal: p.stepGoal,
-      steps: steps.find((s) => s.userId === p.id && s.date === date)?.steps ?? null,
+      steps: stepsOf.get(`${p.id}:${date}`) ?? null,
       stepsFilled: false,
-      habits: list
-        .filter((h) => h.userId === p.id)
-        .map(({ userId: _, ...h }) => ({ ...h, since: date, byCoach: false })),
-      ticks: ticks
-        .filter((t) => t.userId === p.id && t.date === date)
-        .map((t) => ({ habitId: t.habitId, minutes: null })),
+      habits: habitsOf.get(p.id) ?? [],
+      ticks: ticksOf.get(`${p.id}:${date}`) ?? [],
       coachName: null,
       waterGoalLocked: false,
       stepGoalLocked: false,

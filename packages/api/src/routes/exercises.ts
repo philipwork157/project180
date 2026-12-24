@@ -20,7 +20,20 @@ import {
   isStaff,
   type Me,
 } from '@project180/shared'
-import { and, asc, count, countDistinct, eq, inArray, isNull, ne, or } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  countDistinct,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  or,
+} from 'drizzle-orm'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { coachedUsers } from '../access'
@@ -256,12 +269,50 @@ export const exerciseRoutes = new Hono<AppEnv>()
       source.businessId !== starterId
     )
       throw new HTTPException(409, { message: 'Only shared exercises can be customised.' })
+    // A double tap: the shared one is hidden and a copy with its name is already here, so answer
+    // that one instead of making a second.
+    const [already] = await db
+      .select(getTableColumns(exercises))
+      .from(exercises)
+      .innerJoin(
+        exerciseHides,
+        and(eq(exerciseHides.exerciseId, id), eq(exerciseHides.businessId, user.businessId)),
+      )
+      .where(
+        and(
+          eq(exercises.businessId, user.businessId),
+          eq(exercises.name, source.name),
+          isNull(exercises.archivedAt),
+        ),
+      )
+      .limit(1)
+    if (already) return c.json({ exercise: await exerciseFor(db, user, already) })
     const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = source
     const [copy] = await db
       .insert(exercises)
       .values({ ...fields, createdBy: user.id, businessId: user.businessId })
       .returning()
     if (!copy) throw new Error('Insert returned no row')
+    // Two taps at the very same moment both get here: the first copy wins.
+    const [first] = await db
+      .select()
+      .from(exercises)
+      .where(
+        and(
+          eq(exercises.businessId, user.businessId),
+          eq(exercises.createdBy, user.id),
+          eq(exercises.name, source.name),
+          isNull(exercises.archivedAt),
+          lt(exercises.id, copy.id),
+          gt(exercises.createdAt, new Date(Date.now() - 60_000)),
+        ),
+      )
+      .orderBy(asc(exercises.id))
+      .limit(1)
+    if (first) {
+      await db.delete(exercises).where(eq(exercises.id, copy.id))
+      return c.json({ exercise: await exerciseFor(db, user, first) })
+    }
     const alternatives = await alternativesOf(db, user, id)
     await runAll(db, [
       ...insertMany(
@@ -374,7 +425,8 @@ export const exerciseRoutes = new Hono<AppEnv>()
     if (!usage.workouts.length && !usage.loggedSets && !usage.pastWorkouts) {
       if (await usedAnywhere(c.var.db, id))
         throw new HTTPException(409, {
-          message: 'Other businesses use it in their workouts. Archive it instead.',
+          // Never says who: it may be a colleague's private workout or another business.
+          message: 'It’s used in workouts you can’t see. Archive it instead.',
         })
     }
     if (!usage.workouts.length && !usage.loggedSets && usage.pastWorkouts)

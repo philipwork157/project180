@@ -61,7 +61,7 @@ import { and, asc, count, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { canCoach, managedPerson, type Person } from '../access'
+import { canCoach, coachedPerson, type Person } from '../access'
 import { barcodeProviders, lookupBarcode } from '../barcode'
 import { searchFoods, searchProviders } from '../barcode/search'
 import { insertMany, runAll } from '../batch'
@@ -608,10 +608,6 @@ export const meFoodRoutes = new Hono<AppEnv>()
     return c.json({ day: await loadFoodDay(db, user, row.date) })
   })
   /**
-   * A photo of a meal or a nutrition label becomes a draft to check. Nothing is saved, and the
-   * photo itself goes to Claude and is then dropped (never stored or logged).
-   */
-  /**
    * "Type it in words": what someone ate, described, turned into foods to check. Counts as one
    * of today's photo estimates (same daily limit, same switch) and is saved with its cost.
    */
@@ -624,8 +620,8 @@ export const meFoodRoutes = new Hono<AppEnv>()
       const draft = await estimateFoodText(c.env, text, meter)
       return c.json<{ draft: FoodPhotoDraft }>({ draft: { ...draft, photosLeft } })
     } catch (err) {
-      // Given back only when Claude never answered: a reply that was cut off or the wrong
-      // shape was still paid for, so it counts (or bad photos could make unlimited paid calls).
+      // Given back only when Claude never worked on it (claudeAnswered): anything that may have
+      // been paid for counts, or bad photos could make unlimited paid calls.
       if (!claudeAnswered(meter)) await releasePhoto(db, user.id, date)
       throw err
     } finally {
@@ -679,6 +675,10 @@ export const meFoodRoutes = new Hono<AppEnv>()
     if (!row) notFound('Favourite not found')
     return c.json({ favourites: await listFavourites(db, user.id) })
   })
+  /**
+   * A photo of a meal or a nutrition label becomes a draft to check. Nothing is saved, and the
+   * photo itself goes to Claude and is then dropped (never stored or logged).
+   */
   .post('/photo', async (c) => {
     const { db, user } = c.var
     const body = await c.req.parseBody().catch(() => null)
@@ -702,8 +702,8 @@ export const meFoodRoutes = new Hono<AppEnv>()
       )
       return c.json<{ draft: FoodPhotoDraft }>({ draft: { ...draft, photosLeft } })
     } catch (err) {
-      // Given back only when Claude never answered: a reply that was cut off or the wrong
-      // shape was still paid for, so it counts (or bad photos could make unlimited paid calls).
+      // Given back only when Claude never worked on it (claudeAnswered): anything that may have
+      // been paid for counts, or bad photos could make unlimited paid calls.
       if (!claudeAnswered(meter)) await releasePhoto(db, user.id, date)
       throw err
     } finally {
@@ -820,18 +820,19 @@ export async function saveTargets(
   } else await save
 }
 
-/** A client's food log and targets, for the staff who manage them (404 for anyone else). */
+/** A client's food log and targets, for their coach and (to look) the owners of their
+ * business; 404 for anyone else, and staff's own stays theirs. */
 export const adminFoodRoutes = new Hono<AppEnv>()
   .get('/:id/food', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
     const { date } = parseQuery(dayQuery, { date: c.req.query('date') })
     const day = date ?? todayIn(person.timezone)
     return c.json({ day: await loadFoodDay(db, person, day, canCoach(c.var.user, person)) })
   })
   .get('/:id/food/summary', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
     const { from, to } = parseQuery(rangeQuery, c.req.query())
     return c.json({
       summary: await loadFoodSummary(db, person, from, to, canCoach(c.var.user, person)),
@@ -840,26 +841,26 @@ export const adminFoodRoutes = new Hono<AppEnv>()
   })
   .put('/:id/nutrition-targets', async (c) => {
     const { db, user } = c.var
-    const person = await managedPerson(db, user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, user, parseId(c.req.param('id')), { change: true })
     const input = await parseBody(c.req.raw, nutritionTargetsInput)
     await saveTargets(db, person, input, user.id)
     return c.json({ targets: await loadTargets(db, person.id) })
   })
   /** Their daily photo limit: their own number, or null for the site default. */
   .get('/:id/food/photo-limit', async (c) => {
-    const person = await managedPerson(c.var.db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(c.var.db, c.var.user, parseId(c.req.param('id')))
     return c.json({ photoLimit: await loadPhotoLimit(c.var.db, c.env, person) })
   })
   .put('/:id/food/photo-limit', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const { perDay } = await parseBody(c.req.raw, photoLimitInput)
     await db.update(users).set({ foodPhotosPerDay: perDay }).where(eq(users.id, person.id))
     return c.json({ photoLimit: await loadPhotoLimit(db, c.env, person) })
   })
   .delete('/:id/nutrition-targets', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     await db.delete(nutritionTargets).where(eq(nutritionTargets.userId, person.id))
     return c.body(null, 204)
   })

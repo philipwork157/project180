@@ -6,6 +6,7 @@ import {
   emailTokens,
   errorEvents,
   foodPhotoUses,
+  foodSearches,
   invitations,
   pushSubscriptions,
   sessions,
@@ -28,7 +29,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
  *   logged (the sets stay), otherwise cancelled. The app also checks this as it opens;
  * - phones' notifications whose sign-in has ended (they're no longer sent anyway);
  * - photo-estimate counters from before yesterday (only today's count is ever read);
- * - email links (confirm email, reset password) that have expired.
+ * - email links (confirm email, reset password) that have expired;
+ * - saved food searches older than 90 days.
  * Then queued programs whose start date has come take over from the current ones.
  */
 export async function dailyCleanup(db: Db, now = Date.now()) {
@@ -74,6 +76,8 @@ export async function dailyCleanup(db: Db, now = Date.now()) {
     db.delete(auditEvents).where(lt(auditEvents.createdAt, new Date(now - 730 * DAY_MS))),
     // Sign-in tries after 90 days.
     db.delete(signInEvents).where(lt(signInEvents.createdAt, new Date(now - 90 * DAY_MS))),
+    // Saved food searches nobody has refreshed for 90 days (they're looked up again when needed).
+    db.delete(foodSearches).where(lt(foodSearches.fetchedAt, new Date(now - 90 * DAY_MS))),
   ])
   // Queued programs whose start date has come take over (the plan also does this when read).
   const programsStarted = await startDuePrograms(db, 'everyone', at)

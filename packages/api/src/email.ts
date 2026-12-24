@@ -156,6 +156,7 @@ export async function sendEmail(env: Bindings, message: EmailMessage): Promise<E
 }
 
 /** The branded shell: charcoal header with the wordmark, a white card, a lime button. */
+/** The brand shell. `title` is plain text (escaped here, once); `body` is ready-made HTML. */
 function layout(title: string, body: string) {
   return `<!doctype html><html><body style="margin:0;background:#f5f3ed;font-family:'Plus Jakarta Sans',Helvetica,Arial,sans-serif;color:#202321">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f3ed;padding:24px 12px"><tr><td align="center">
@@ -232,7 +233,7 @@ export function verifyEmailEmail(input: {
     ? 'Confirm your email to open your coaching dashboard.'
     : 'Confirm your email to start training, logging food and tracking your progress.'
   const html = layout(
-    `Welcome, ${escapeHtml(first)}`,
+    `Welcome, ${first}`,
     [
       p(lead),
       button(input.link, 'Confirm my email'),
@@ -261,7 +262,7 @@ export function resetPasswordEmail(input: {
 }): Omit<EmailMessage, 'to'> {
   const first = input.name.split(' ')[0] ?? input.name
   const html = layout(
-    `Reset your password, ${escapeHtml(first)}`,
+    `Reset your password, ${first}`,
     [
       p('Someone asked to reset the password for your Project 180 account. Choose a new one here:'),
       button(input.link, 'Choose a new password'),
@@ -327,7 +328,7 @@ export function inviteEmail(input: {
   const privacy =
     'To help your coach support you, Project 180 records when you use the app, roughly how long, and which devices you’re signed in on, alongside the workouts and check-ins you log. Only you, your coach and the Project 180 team can see it.'
   const html = layout(
-    `You’re invited, ${escapeHtml(first)}`,
+    `You’re invited, ${first}`,
     [
       p(escapeHtml(lead)),
       p(escapeHtml(how)),
@@ -372,7 +373,7 @@ export function errorAlertEmail(input: {
   const first = input.name.split(' ')[0] ?? input.name
   const lead = `${input.count} errors in the last ${input.minutes} minutes on ${input.site}.`
   const html = layout(
-    `Something’s going wrong, ${escapeHtml(first)}`,
+    `Something’s going wrong, ${first}`,
     [
       p(escapeHtml(lead)),
       p(`Latest: <code>${escapeHtml(input.latest)}</code>`),

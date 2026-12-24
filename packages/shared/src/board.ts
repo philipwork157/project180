@@ -18,6 +18,8 @@ export interface SetState {
   climb?: string
   done: boolean
   sync: 'idle' | 'saving' | 'failed'
+  /** Unticked, but the server hasn't dropped it yet (kept, so closing the app can't lose it). */
+  removing?: boolean
 }
 
 /** Every exercise's sets, by exercise id. */
@@ -121,6 +123,34 @@ export function failedSets(board: Board): Array<{ exerciseId: number; set: SetSt
       .filter((s) => s.done && s.sync === 'failed')
       .map((set) => ({ exerciseId: Number(exerciseId), set })),
   )
+}
+
+/** Unticked sets the server hasn't dropped yet: the ones to take off again. */
+export function removingSets(board: Board): Array<{ exerciseId: number; set: SetState }> {
+  return Object.entries(board).flatMap(([exerciseId, sets]) =>
+    sets
+      .filter((s) => !s.done && s.removing)
+      .map((set) => ({ exerciseId: Number(exerciseId), set })),
+  )
+}
+
+/**
+ * The next set after these, with the last one's numbers (weight, reps, time and distance). Heart
+ * rate, watts and climb change every time, so they start empty.
+ */
+export function nextSet(sets: SetState[]): SetState {
+  const last = sets.at(-1)
+  return {
+    clientUuid: crypto.randomUUID(),
+    setNumber: sets.length + 1,
+    weight: last?.weight ?? '',
+    reps: last?.reps ?? '',
+    seconds: last?.seconds ?? '',
+    distance: last?.distance ?? '',
+    metres: last?.metres ?? '',
+    done: false,
+    sync: 'idle',
+  }
 }
 
 /**

@@ -129,6 +129,7 @@ export async function clientNames(
 function toSummary(
   r: WorkoutRow,
   items: WorkoutExerciseItem[],
+  groups: WorkoutGroup[],
   names: Map<number, { name: string; coachId: number | null }>,
 ): WorkoutSummary {
   return {
@@ -143,7 +144,10 @@ function toSummary(
     sourceWorkoutId: r.sourceWorkoutId,
     exerciseCount: items.length,
     muscleGroups: [...new Set(items.map((i) => i.muscleGroup))] as MuscleGroup[],
-    kind: workoutKind(items.map(kindInput), { name: r.name }),
+    kind: workoutKind(items.map(kindInput), {
+      name: r.name,
+      groupKinds: groups.map((g) => g.kind),
+    }),
     archived: r.archivedAt !== null,
     updatedAt: r.updatedAt.toISOString(),
   }
@@ -163,7 +167,7 @@ export async function detail(db: Db, row: WorkoutRow): Promise<WorkoutDetail> {
   const items = (await loadWorkoutExercises(db, [row.id])).get(row.id) ?? []
   const groups = (await loadWorkoutGroups(db, [row.id])).get(row.id) ?? []
   return {
-    ...toSummary(row, items, await clientNames(db, [row.clientId])),
+    ...toSummary(row, items, groups, await clientNames(db, [row.clientId])),
     exercises: items,
     groups,
   }
@@ -316,15 +320,18 @@ export const workoutRoutes = new Hono<AppEnv>()
         ),
       )
       .orderBy(asc(workouts.name))
-    const items = await loadWorkoutExercises(
-      c.var.db,
-      rows.map((r) => r.id),
-    )
-    const names = await clientNames(
-      c.var.db,
-      rows.map((r) => r.clientId),
-    )
-    return c.json({ workouts: rows.map((r) => toSummary(r, items.get(r.id) ?? [], names)) })
+    const ids = rows.map((r) => r.id)
+    const [items, groups, names] = await Promise.all([
+      loadWorkoutExercises(c.var.db, ids),
+      loadWorkoutGroups(c.var.db, ids),
+      clientNames(
+        c.var.db,
+        rows.map((r) => r.clientId),
+      ),
+    ])
+    return c.json({
+      workouts: rows.map((r) => toSummary(r, items.get(r.id) ?? [], groups.get(r.id) ?? [], names)),
+    })
   })
   .get('/:id', async (c) => {
     const row = await findVisible(c.var.db, c.var.user, parseId(c.req.param('id')))

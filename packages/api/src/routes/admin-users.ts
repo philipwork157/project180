@@ -69,7 +69,7 @@ import { alias } from 'drizzle-orm/sqlite-core'
 import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { coachedPerson, managedPerson, managedUsers } from '../access'
+import { canCoach, coachedPerson, managedPerson, managedUsers } from '../access'
 import { audit } from '../audit'
 import { deletePersonForGood } from '../delete-person'
 import { isLocalSite, newPasswordEmail, sendEmail, welcomeEmail } from '../email'
@@ -89,7 +89,7 @@ import { adminCheckInRoutes } from './check-ins'
 import { assignProgram } from './enrollments'
 import { adminFoodRoutes } from './food'
 import { adminHabitRoutes } from './habits'
-import { createInvitation } from './invitations'
+import { assertTakesClients, createInvitation } from './invitations'
 import { buildPlan } from './me'
 import { deleteClientProgram, findVisibleProgram } from './programs'
 import { sessionDetail } from './sessions'
@@ -100,9 +100,9 @@ const resetProgramInput = z.object({
 })
 
 /** A workout of someone you coach, from `/:id/workouts/:sessionId`; anything else is 404. */
-async function managedSession(c: Context<AppEnv>) {
+async function managedSession(c: Context<AppEnv>, opts: { change?: boolean } = {}) {
   const { db, user: me } = c.var
-  const person = await coachedPerson(db, me, parseId(c.req.param('id') ?? ''))
+  const person = await coachedPerson(db, me, parseId(c.req.param('id') ?? ''), opts)
   const [row] = await db
     .select()
     .from(workoutSessions)
@@ -452,6 +452,10 @@ export const adminUserRoutes = new Hono<AppEnv>()
         .where(managedUsers(me)),
     ])
     const ids = rows.map((r) => r.id)
+    // Other staff's own training is theirs: no program or last workout for them.
+    const trainIds = rows
+      .filter((r) => canCoach(me, { ...r, businessId: me.businessId }))
+      .map((r) => r.id)
     // Anyone whose queued program starts today switches over before we show their program.
     await startDuePrograms(db, ids)
     // The one-line summary for this page only: program, last workout, clients coached.
@@ -461,12 +465,15 @@ export const adminUserRoutes = new Hono<AppEnv>()
             .select({ userId: enrollments.userId, name: programs.name })
             .from(enrollments)
             .innerJoin(programs, eq(programs.id, enrollments.programId))
-            .where(and(inArray(enrollments.userId, ids), eq(enrollments.status, 'active'))),
+            .where(and(inArray(enrollments.userId, trainIds), eq(enrollments.status, 'active'))),
           db
             .select({ userId: workoutSessions.userId, at: max(workoutSessions.startedAt) })
             .from(workoutSessions)
             .where(
-              and(inArray(workoutSessions.userId, ids), eq(workoutSessions.status, 'completed')),
+              and(
+                inArray(workoutSessions.userId, trainIds),
+                eq(workoutSessions.status, 'completed'),
+              ),
             )
             .groupBy(workoutSessions.userId),
           db
@@ -532,6 +539,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
     const viaLink = isMember(input.role) && !input.password
     if (!viaLink && !input.password)
       throw new HTTPException(400, { message: 'password: Choose a temporary password' })
+    if (isMember(input.role)) await assertTakesClients(db, me.businessId)
     // A client is coached by whoever adds them, unless an owner picks another coach.
     const pickedCoach =
       isMember(input.role) && isBusinessAdmin(me.role) ? (input.coachId ?? null) : null
@@ -647,11 +655,13 @@ export const adminUserRoutes = new Hono<AppEnv>()
   })
   /** Contact, body basics and goals. */
   .get('/:id/profile', async (c) => {
-    const person = await managedPerson(c.var.db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(c.var.db, c.var.user, parseId(c.req.param('id')))
     return c.json({ profile: await loadProfile(c.var.db, person.id) })
   })
   .put('/:id/profile', async (c) => {
-    const person = await managedPerson(c.var.db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(c.var.db, c.var.user, parseId(c.req.param('id')), {
+      change: true,
+    })
     const input = await parseBody(c.req.raw, clientProfileInput)
     await saveProfile(c.var.db, person.id, input)
     return c.json({ profile: await loadProfile(c.var.db, person.id) })
@@ -858,7 +868,7 @@ export const adminUserRoutes = new Hono<AppEnv>()
   })
   /** Cancel a workout they started by accident (or left open). It shows as cancelled. */
   .post('/:id/workouts/:sessionId/cancel', async (c) => {
-    const row = await managedSession(c)
+    const row = await managedSession(c, { change: true })
     await cancelWorkout(c.var.db, row)
     return c.body(null, 204)
   })

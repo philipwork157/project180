@@ -138,7 +138,13 @@ const reportQuery = z.object({
 export const adminCheckInRoutes = new Hono<AppEnv>()
   .get('/:id/check-ins', async (c) => {
     const person = await coachedPerson(c.var.db, c.var.user, parseId(c.req.param('id')))
-    return c.json({ checkIns: await listFor(c.var.db, person.id) })
+    const list = await listFor(c.var.db, person.id)
+    // The notes are the coach's own ("Only you see these"): an owner looking doesn't get them.
+    if (person.coachId === c.var.user.id) return c.json({ checkIns: list })
+    const without = (ci: CheckIn): CheckIn => ({ ...ci, coachNotes: null })
+    return c.json<{ checkIns: CheckInList }>({
+      checkIns: { next: list.next && without(list.next), past: list.past.map(without) },
+    })
   })
   /** Set or move the next check-in (one per client), and how often it repeats. */
   .put('/:id/check-ins/next', async (c) => {
@@ -241,9 +247,10 @@ export const adminCheckInRoutes = new Hono<AppEnv>()
     const { db, user } = c.var
     const person = await coachedPerson(db, user, parseId(c.req.param('id')))
     const q = parseQuery(reportQuery, c.req.query())
-    let period: { from: string; to: string; nextId?: number | null }
-    if (q.from && q.to && q.from <= q.to) period = { from: q.from, to: q.to }
-    else period = await periodFor(db, person, q.checkInId ?? null)
+    // Always looked up, even when days are given: it answers 404 for a check-in that isn't theirs.
+    const own = await periodFor(db, person, q.checkInId ?? null)
+    const period: { from: string; to: string; nextId?: number | null } =
+      q.from && q.to && q.from <= q.to ? { from: q.from, to: q.to } : own
     const report = await buildCheckInReport(
       db,
       person,

@@ -25,6 +25,8 @@ export interface ClaudeMeter {
   durationMs?: number
   outcome?: ClaudeOutcome
   failReason?: string
+  /** We stopped waiting: Claude may still charge for it. */
+  timedOut?: boolean
   kind?: string
   items?: number
   hadNote?: boolean

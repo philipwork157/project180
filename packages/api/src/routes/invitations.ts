@@ -31,6 +31,7 @@ import { conflict, forbidden, notFound, parseBody, parseId } from '../errors'
 import { requireAdmin, requireUser } from '../middleware'
 import { appOrigin } from '../origins'
 import { takeAttempt } from '../sign-in-limit'
+import { starterBusinessId } from '../starter'
 import { hashToken, newToken } from '../tokens'
 import { createUserWithPassword, setPassword } from '../users'
 
@@ -63,6 +64,12 @@ export async function pickCoach(db: Db, me: Me, coachId: number | null | undefin
   if (!found || !isStaff(found.role) || found.businessId !== me.businessId)
     notFound('Coach not found')
   return { id: found.id, name: found.name }
+}
+
+/** The shared library business only holds the library: everyone reads it, so never clients. */
+export async function assertTakesClients(db: Db, businessId: number | null) {
+  if (businessId !== null && businessId === (await starterBusinessId(db)))
+    conflict('This business only holds the shared library, so it can’t have clients.')
 }
 
 /** The invitations staff may see: owners their whole business's, coaches only their own. */
@@ -117,6 +124,8 @@ async function sendInvite(
   existing: boolean,
   prepared = false,
   email = true,
+  /** Looks sent (same dates, same list) but no email goes: they already have a coach. */
+  quiet = false,
 ) {
   const token = newToken()
   await db
@@ -128,7 +137,7 @@ async function sendInvite(
     })
     .where(eq(invitations.id, invite.id))
   const link = `${appOrigin(env)}/invite?token=${token}`
-  if (!email) return link
+  if (!email || quiet) return link
   await sendEmail(env, {
     to: invite.email,
     ...inviteEmail({
@@ -169,6 +178,8 @@ export async function createInvitation(
     coach: { id: number; name: string }
     existing: boolean
     userId?: number
+    /** Save it as if it was emailed, but send nothing (they already have a coach). */
+    quiet?: boolean
     /** Email the link now (default). Add client leaves it for the coach to send. */
     sendEmail?: boolean
   },
@@ -211,6 +222,7 @@ export async function createInvitation(
     input.existing,
     input.userId !== undefined,
     input.sendEmail ?? true,
+    input.quiet ?? false,
   )
   await audit(db, {
     action: 'invite.sent',
@@ -234,6 +246,7 @@ export const adminInvitationRoutes = new Hono<AppEnv>()
     const { db, user: me } = c.var
     if (me.businessId === null) forbidden('Only staff of a business can invite')
     const input = await parseBody(c.req.raw, inviteInput)
+    await assertTakesClients(db, me.businessId)
     const forCoach = await pickCoach(db, me, input.coachId)
     if (!(await takeAttempt(db, `invite:${me.id}`, INVITES_PER_HOUR, HOUR)))
       throw new HTTPException(429, { message: 'That’s a lot of invitations. Try again later.' })
@@ -246,25 +259,23 @@ export const adminInvitationRoutes = new Hono<AppEnv>()
       .from(users)
       .where(eq(users.email, input.email))
     if (person && person.businessId === me.businessId) conflict('They’re already in your business.')
-    // Someone who already has a coach (in any business): answer exactly like a sent invitation
-    // and send nothing, so nobody can learn who trains with another coach.
-    if (person && !onTheirOwn(person))
-      return c.json(
-        {
-          invitations: await listInvitations(db, me),
-          ...(isLocalSite(c.env) ? { link: null } : {}),
-        },
-        201,
-      )
+    // Someone who already has a coach (in any business): saved and answered exactly like a sent
+    // invitation, but nothing is sent, so nobody can learn who trains with another coach. They
+    // can't see or accept it while they have a coach.
+    const quiet = Boolean(person) && !onTheirOwn(person as NonNullable<typeof person>)
     const { link } = await createInvitation(c.env, db, me, {
       name: input.name,
       email: input.email,
       coach: forCoach,
       existing: Boolean(person),
+      quiet,
     })
     // On a local site the link comes back too, so invitations can be tried without an inbox.
     return c.json(
-      { invitations: await listInvitations(db, me), ...(isLocalSite(c.env) ? { link } : {}) },
+      {
+        invitations: await listInvitations(db, me),
+        ...(isLocalSite(c.env) ? { link: quiet ? null : link } : {}),
+      },
       201,
     )
   })
@@ -333,12 +344,8 @@ async function freshLink(c: Context<AppEnv, '/:id/resend' | '/:id/link'>, email:
     .from(users)
     .where(eq(users.email, invite.email))
   // Someone who has a coach or a business now can't accept a plain invitation: answer exactly as
-  // if it went, and send nothing, so nobody learns who trains with another coach.
-  if (found && !prepared && !onTheirOwn(found))
-    return c.json({
-      invitations: await listInvitations(db, me),
-      ...(isLocalSite(c.env) ? { link: null } : {}),
-    })
+  // if it went (new dates and all), and send nothing, so nobody learns who trains elsewhere.
+  const quiet = found !== undefined && !prepared && !onTheirOwn(found)
   const link = await sendInvite(
     c.env,
     db,
@@ -350,10 +357,11 @@ async function freshLink(c: Context<AppEnv, '/:id/resend' | '/:id/link'>, email:
     Boolean(found) && !prepared,
     prepared,
     email,
+    quiet,
   )
   return c.json({
     invitations: await listInvitations(db, me),
-    ...(prepared || isLocalSite(c.env) ? { link } : {}),
+    ...(prepared || isLocalSite(c.env) ? { link: quiet ? null : link } : {}),
   })
 }
 

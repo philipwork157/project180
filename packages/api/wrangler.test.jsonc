@@ -2,7 +2,7 @@
 {
   "name": "project180-api-test",
   "main": "./test/worker.ts",
-  "compatibility_date": "2025-10-01",
+  "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "d1_databases": [
     { "binding": "DB", "database_name": "project180-test", "database_id": "local-test" }

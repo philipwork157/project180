@@ -49,11 +49,13 @@ function failed(env: Bindings, tag: string, message: string, reason: string, det
 
 /**
  * Whether Claude answered this call (and so charged for it). Used to decide whether a failed
- * call gives its daily allowance back: only when Claude never answered (no connection, a time-out,
- * or an error status, which costs nothing). An answer that was cut off or the wrong shape was
- * still paid for, so it counts.
+ * call gives its daily allowance back: only when Claude never worked on it (no connection, or an
+ * error status). An answer that was cut off or the wrong shape was still paid for, so it counts;
+ * so does a time-out: Claude was already working on it when we stopped waiting and may charge
+ * for it, so it must never be a way around the daily limit.
  */
-export const claudeAnswered = (meter: ClaudeMeter) => meter.usage !== undefined
+export const claudeAnswered = (meter: ClaudeMeter) =>
+  meter.usage !== undefined || meter.timedOut === true
 
 function messageContent<T>(req: ClaudeRequest<T>): unknown[] {
   if (req.content) return req.content
@@ -115,6 +117,7 @@ export async function askClaude<T>(
     })
   } catch (err) {
     const timedOut = err instanceof Error && err.name === 'TimeoutError'
+    meter.timedOut = timedOut
     throw fail(
       timedOut ? `Claude took longer than ${req.timeoutMs / 1000}s` : 'could not reach Claude',
       err,

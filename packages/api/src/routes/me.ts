@@ -10,6 +10,7 @@ import {
   sessions,
   users,
   workoutExercises,
+  workoutGroups,
   workoutSessions,
   workouts,
 } from '@project180/db'
@@ -20,6 +21,7 @@ import {
   clientProfileInput,
   deleteMyAccountInput,
   feedbackReadInput,
+  type GroupKind,
   heartbeatInput,
   isMember,
   isOnOwn,
@@ -193,7 +195,7 @@ export async function buildPlans(
   ]
   // Names, and each workout's exercises in brief (name, kind, part) for the count and the
   // Run / Strength / Hyrox badge. Bounded by one person's program, never everyone's.
-  const [workoutRows, kindRows] = await Promise.all([
+  const [workoutRows, kindRows, groupRows] = await Promise.all([
     inChunks(workoutIds, (ids) =>
       db
         .select({
@@ -217,7 +219,16 @@ export async function buildPlans(
         .innerJoin(exercises, eq(exercises.id, workoutExercises.exerciseId))
         .where(inArray(workoutExercises.workoutId, ids)),
     ),
+    inChunks(workoutIds, (ids) =>
+      db
+        .select({ workoutId: workoutGroups.workoutId, kind: workoutGroups.kind })
+        .from(workoutGroups)
+        .where(inArray(workoutGroups.workoutId, ids)),
+    ),
   ])
+  const groupsOf = new Map<number, GroupKind[]>()
+  for (const g of groupRows)
+    groupsOf.set(g.workoutId, [...(groupsOf.get(g.workoutId) ?? []), g.kind])
   const itemsOf = new Map<number, KindExercise[]>()
   for (const { workoutId, ...e } of kindRows)
     itemsOf.set(workoutId, [...(itemsOf.get(workoutId) ?? []), e])
@@ -250,7 +261,7 @@ export async function buildPlans(
       lookup[w.id] = {
         ...w,
         exerciseCount: items.length,
-        kind: workoutKind(items, { name: w.name }),
+        kind: workoutKind(items, { name: w.name, groupKinds: groupsOf.get(w.id) }),
       }
     }
     const assignment = assignedOf.get(enrollment.id)
@@ -292,6 +303,7 @@ export const meRoutes = new Hono<AppEnv>()
     const [row] = await db
       .select({
         needsOnboarding: users.needsOnboarding,
+        blockedAt: users.blockedAt,
         businessName: businesses.name,
         coachName: coach.name,
       })
@@ -299,12 +311,14 @@ export const meRoutes = new Hono<AppEnv>()
       .leftJoin(businesses, eq(businesses.id, users.businessId))
       .leftJoin(coach, eq(coach.id, users.coachId))
       .where(eq(users.id, user.id))
+    // Deleted or blocked, but the cached sign-in still says who they were: signed out.
+    if (!row || row.blockedAt) return c.json({ error: 'Not signed in' }, 401)
     return c.json({
       user: {
         ...user,
-        needsOnboarding: row?.needsOnboarding ?? false,
-        businessName: row?.businessName ?? null,
-        coachName: row?.coachName ?? null,
+        needsOnboarding: row.needsOnboarding,
+        businessName: row.businessName,
+        coachName: row.coachName,
       },
     })
   })
@@ -344,6 +358,10 @@ export const meRoutes = new Hono<AppEnv>()
       actor: { id: 0, name: user.name },
       businessId: user.businessId,
     })
+    // Take the sign-in off this device too, or its cached copy lasts another minute.
+    const out = await auth.api.signOut({ headers: c.req.raw.headers, returnHeaders: true })
+    for (const cookie of out.headers.getSetCookie())
+      c.header('set-cookie', cookie, { append: true })
     return c.body(null, 204)
   })
   /** The welcome wizard is done (or skipped): it never shows again. */

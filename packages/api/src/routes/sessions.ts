@@ -419,8 +419,15 @@ async function swapOptions(db: Db, user: Me): Promise<SwapOptions> {
       })
       .from(exerciseAlternatives)
       .innerJoin(alt, eq(alt.id, exerciseAlternatives.alternativeId))
+      .innerJoin(exercises, eq(exercises.id, exerciseAlternatives.exerciseId))
       .where(
-        and(isNull(alt.archivedAt), exerciseScope(alt.businessId, user), notHidden(alt.id, user)),
+        and(
+          isNull(alt.archivedAt),
+          exerciseScope(alt.businessId, user),
+          notHidden(alt.id, user),
+          // Only for exercises they can see too: never another business's private ones.
+          exerciseScope(exercises.businessId, user),
+        ),
       )
       .orderBy(asc(exerciseAlternatives.exerciseId), asc(exerciseAlternatives.position)),
     db

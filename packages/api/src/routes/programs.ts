@@ -23,7 +23,7 @@ import type { BatchItem } from 'drizzle-orm/batch'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
-import { coachedUsers } from '../access'
+import { changeableUsers } from '../access'
 import { chunk, inChunks, insertMany, runAll } from '../batch'
 import type { AppEnv } from '../env'
 import { notFound, parseBody, parseId } from '../errors'
@@ -647,7 +647,8 @@ export async function programCopies(
         and(
           eq(enrollments.status, 'active'),
           eq(programs.sourceProgramId, libraryId),
-          coachedUsers(user),
+          // Offered for updating, so only people whose program you may change.
+          changeableUsers(user),
         ),
       )
       .orderBy(asc(users.name)),
@@ -821,13 +822,14 @@ export const programRoutes = new Hono<AppEnv>()
         ),
     )
     if (targets.length !== new Set(enrollmentIds).size) notFound('Enrollment not found')
-    // Every one of them must be someone you manage (one query, not one per person).
+    // Only your own clients (and you): an owner looks at other coaches' clients, never changes
+    // their program (one query, not one per person).
     const people = [...new Set(targets.map((t) => t.userId))]
     const managed = await inChunks(people, (slice) =>
       db
         .select({ id: users.id })
         .from(users)
-        .where(and(inArray(users.id, slice), coachedUsers(user))),
+        .where(and(inArray(users.id, slice), changeableUsers(user))),
     )
     if (managed.length !== people.length) notFound('Enrollment not found')
     await syncClientCopies(

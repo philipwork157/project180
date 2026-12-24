@@ -1,6 +1,7 @@
 // Calories burned: activities and steps logged by hand, and finished workouts, added to the
 // day on the food log. Only ever your own (a client's coach sees them on the Food card).
 
+import { env } from 'cloudflare:test'
 import { todayIn } from '@project180/shared'
 import { describe, expect, it } from 'vitest'
 import { call, setupHousehold } from './helpers'
@@ -139,6 +140,10 @@ describe('workouts', () => {
         },
       })
     await call(`/sessions/${id}/finish`, { method: 'POST', cookie: admin, body: { feeling: 4 } })
+    // A set length: how long the test itself took must not decide the calories.
+    await env.DB.prepare('UPDATE workout_sessions SET duration_seconds = 2700 WHERE id = ?')
+      .bind(id)
+      .run()
     const burned = (await call<Json>('/me/food', { cookie: admin })).data.day.burned
     expect(burned.workouts).toHaveLength(1)
     expect(burned.workouts[0]).toMatchObject({ sessionId: id, name: 'Legs' })

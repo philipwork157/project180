@@ -52,8 +52,8 @@ export async function runSqlBatch(db: Db, statements: SQL[]) {
 }
 
 /** Splits ids into slices small enough for one statement (for deletes and updates in a batch). */
-export function chunk(ids: number[], size = MAX_VARIABLES - 10): number[][] {
-  const slices: number[][] = []
+export function chunk<T>(ids: T[], size = MAX_VARIABLES - 10): T[][] {
+  const slices: T[][] = []
   for (let i = 0; i < ids.length; i += size) slices.push(ids.slice(i, i + size))
   return slices
 }

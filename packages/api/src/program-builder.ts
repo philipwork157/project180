@@ -17,7 +17,7 @@ import {
   type WorkoutSection,
   workoutInput,
 } from '@project180/shared'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { chunk, inChunks, runAll } from './batch'
@@ -43,7 +43,7 @@ export const MAX_WEEKS = 16
 const MAX_NEW_WORKOUTS = 8
 /** Room for a full day: mobility, main work, abs, cardio and a cool-down. */
 const MAX_EXERCISES_PER_WORKOUT = 16
-/** How many library workouts Claude is shown (newest first). */
+/** How many library workouts Claude is shown (last changed first). */
 const MAX_LISTED_WORKOUTS = 150
 
 const INSTRUCTIONS = `You are a strength and conditioning coach building one multi-week training program for a coaching app in South Africa. The coach describes what they want; you lay it out over the weeks. Always deliver a complete, ready-to-use program, even from a short request like "a basic 4 week program": fill in whatever the coach leaves out (days per week, split, level, sets, reps, rest) with sensible defaults instead of leaving gaps.
@@ -171,7 +171,7 @@ export async function workoutsFor(db: Db, user: Me): Promise<LibraryWorkout[]> {
     .select({ id: workouts.id, name: workouts.name, estimatedMinutes: workouts.estimatedMinutes })
     .from(workouts)
     .where(and(visibleTo(workouts, user, false), libraryOnly(workouts)))
-    .orderBy(asc(workouts.name))
+    .orderBy(desc(workouts.updatedAt), desc(workouts.id))
     .limit(MAX_LISTED_WORKOUTS)
   const items = await inChunks(
     rows.map((r) => r.id),

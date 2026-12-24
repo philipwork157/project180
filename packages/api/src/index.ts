@@ -46,6 +46,7 @@ export type { Bindings } from './env'
 export { recordError } from './error-log'
 export { runFoodReminders, sendFoodReminders } from './food-reminders'
 export { runGoalReminders, sendGoalReminders } from './goal-reminders'
+export { jobFor, type ScheduledJob } from './jobs'
 
 /** The whole API, mounted at /api. The web app's Worker serves it. */
 export function createApp() {

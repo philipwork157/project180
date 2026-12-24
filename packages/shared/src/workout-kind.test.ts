@@ -68,6 +68,8 @@ describe('workoutKind', () => {
       ]),
     ).toBe('hyrox')
     expect(workoutKind([cardio('Treadmill Run')], { name: 'Hyrox engine' })).toBe('hyrox')
+    // The library calls it "Ski Erg".
+    expect(workoutKind([cardio('Ski Erg'), cardio('Sled Push')])).toBe('hyrox')
   })
 
   it('real work on both sides is hybrid; a short finisher keeps it strength', () => {

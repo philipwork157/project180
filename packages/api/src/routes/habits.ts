@@ -33,7 +33,7 @@ import { alias } from 'drizzle-orm/sqlite-core'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { managedPerson } from '../access'
+import { coachedPerson } from '../access'
 import { weightOn } from '../burn'
 import type { AppEnv } from '../env'
 import { conflict, forbidden, notFound, parseBody, parseId, parseQuery } from '../errors'
@@ -448,36 +448,37 @@ export const meHabitRoutes = new Hono<AppEnv>()
     return c.json({ day: await loadHabitDay(db, user, date) })
   })
 
-/** A client's habits and goals, for the staff who manage them (404 for anyone else). */
+/** A client's habits and goals, for their coach and (to look) the owners of their
+ * business; 404 for anyone else, and staff's own stays theirs. */
 export const adminHabitRoutes = new Hono<AppEnv>()
   .get('/:id/habits', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
     return c.json({ week: await loadHabitWeek(db, person) })
   })
   .post('/:id/habits', async (c) => {
     const { db, user } = c.var
-    const person = await managedPerson(db, user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, user, parseId(c.req.param('id')), { change: true })
     await addHabit(db, person.id, user.id, await parseBody(c.req.raw, habitInput))
     return c.json({ week: await loadHabitWeek(db, person) }, 201)
   })
   .put('/:id/habits/step-goal', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const { steps } = await parseBody(c.req.raw, stepGoalInput)
     await saveGoal(db, person.id, 'steps', steps, person.id !== c.var.user.id)
     return c.json({ week: await loadHabitWeek(db, person) })
   })
   .put('/:id/habits/:habitId', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const id = parseId(c.req.param('habitId'))
     await changeHabit(db, person.id, id, await parseBody(c.req.raw, habitInput))
     return c.json({ week: await loadHabitWeek(db, person) })
   })
   .delete('/:id/habits/:habitId', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     await removeHabit(db, person.id, parseId(c.req.param('habitId')))
     return c.json({ week: await loadHabitWeek(db, person) })
   })

@@ -175,6 +175,10 @@ export async function vapidAuthorization(
 export const pushConfigured = (env: Bindings) =>
   Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY)
 
+const PUSH_TIMEOUT_MS = 10_000
+/** Phones sent to at the same time (a Worker only keeps six connections open anyway). */
+const PUSH_AT_ONCE = 20
+
 /** Sends to one phone. Answers 'gone' when the phone no longer wants them. */
 async function sendOne(env: Bindings, target: PushTarget, message: PushMessage) {
   if (!isPushEndpoint(target.endpoint)) return 'gone' as const
@@ -190,6 +194,8 @@ async function sendOne(env: Bindings, target: PushTarget, message: PushMessage) 
       urgency: 'normal',
     },
     body,
+    // A push service that hangs must not hold up everyone else's.
+    signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
   })
   await res.arrayBuffer().catch(() => undefined)
   if (res.status === 404 || res.status === 410) return 'gone' as const
@@ -223,14 +229,18 @@ export async function sendPush(
           ),
         ),
     )
-    const results = await Promise.all(
-      targets.map((t) =>
-        sendOne(env, t, message).catch((err) => {
-          console.error('[push] send failed', err)
-          return 'failed' as const
-        }),
-      ),
-    )
+    const results: Array<'sent' | 'gone' | 'failed'> = []
+    for (const some of chunk(targets, PUSH_AT_ONCE))
+      results.push(
+        ...(await Promise.all(
+          some.map((t) =>
+            sendOne(env, t, message).catch((err) => {
+              console.error('[push] send failed', err)
+              return 'failed' as const
+            }),
+          ),
+        )),
+      )
     const gone = targets.filter((_, i) => results[i] === 'gone').map((t) => t.id)
     await runAll(
       db,

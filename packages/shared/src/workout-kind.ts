@@ -45,7 +45,15 @@ export function sportOf(name: string): Sport {
 }
 
 /** Names of Hyrox stations (and the race itself). */
-const HYROX_WORDS = ['hyrox', 'sled', 'wall ball', 'burpee broad', 'sandbag lunge', 'skierg']
+const HYROX_WORDS = [
+  'hyrox',
+  'sled',
+  'wall ball',
+  'burpee broad',
+  'sandbag lunge',
+  'skierg',
+  'ski erg',
+]
 const isHyroxName = (name: string) => HYROX_WORDS.some((w) => name.toLowerCase().includes(w))
 
 export interface KindExercise {

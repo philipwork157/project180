@@ -84,6 +84,14 @@ export function coachedUsers(me: Me) {
   return eq(users.id, me.id)
 }
 
+/**
+ * SQL filter on `users` for the people whose training `me` may change: themselves and the clients
+ * they coach. Owners look at other coaches' clients (coachedUsers) but never change anything.
+ */
+export function changeableUsers(me: Me) {
+  return isStaff(me.role) ? or(eq(users.id, me.id), eq(users.coachId, me.id)) : eq(users.id, me.id)
+}
+
 /** The person, if `me` may manage them; otherwise 404 (so nobody learns who else exists). */
 export async function managedPerson(db: Db, me: Me, id: number): Promise<Person> {
   const person = await findPerson(db, id)
@@ -92,9 +100,9 @@ export async function managedPerson(db: Db, me: Me, id: number): Promise<Person>
 }
 
 /**
- * The person, if `me` may see their programs and workouts (canCoach); otherwise 404. With
- * `change`, only they or their own coach: owners see other coaches' clients' training but don't
- * change their program, enrollments or check-ins (their coach does).
+ * The person, if `me` may see their training, food, water, habits and body profile (canCoach);
+ * otherwise 404. With `change`, only they or their own coach: owners look at other coaches'
+ * clients but change nothing there (their coach does), and never see other staff's own.
  */
 export async function coachedPerson(
   db: Db,

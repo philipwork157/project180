@@ -16,7 +16,7 @@ import { and, asc, eq, gte, lte, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { managedPerson } from '../access'
+import { coachedPerson } from '../access'
 import type { AppEnv } from '../env'
 import { conflict, notFound, parseBody, parseId } from '../errors'
 import { saveGoal } from '../goals'
@@ -146,17 +146,18 @@ export const meWaterRoutes = new Hono<AppEnv>()
     return c.json({ goalMl })
   })
 
-/** A client's water and goal, for the staff who manage them (404 for anyone else). */
+/** A client's water and goal, for their coach and (to look) the owners of their
+ * business; 404 for anyone else, and staff's own stays theirs. */
 export const adminWaterRoutes = new Hono<AppEnv>()
   .get('/:id/water', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
     const { date } = parseQuery(dayQuery, { date: c.req.query('date') })
     return c.json({ water: await loadWaterDay(db, person.id, date ?? todayIn(person.timezone)) })
   })
   .get('/:id/water/summary', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')))
     const { from, to } = parseQuery(rangeQuery, c.req.query())
     return c.json({
       summary: await loadWaterSummary(db, person.id, from, to),
@@ -165,7 +166,7 @@ export const adminWaterRoutes = new Hono<AppEnv>()
   })
   .put('/:id/water/goal', async (c) => {
     const { db } = c.var
-    const person = await managedPerson(db, c.var.user, parseId(c.req.param('id')))
+    const person = await coachedPerson(db, c.var.user, parseId(c.req.param('id')), { change: true })
     const { goalMl } = await parseBody(c.req.raw, waterGoalInput)
     await saveGoal(db, person.id, 'water', goalMl, person.id !== c.var.user.id)
     return c.json({ goalMl })

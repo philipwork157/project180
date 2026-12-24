@@ -2,8 +2,13 @@ import { type Db, signInAttempts } from '@project180/db'
 import { eq, inArray } from 'drizzle-orm'
 import { audit } from './audit'
 
-/** Wrong passwords allowed per email, and per network address, before a pause. */
+/**
+ * Wrong passwords allowed before a pause: for one email from one network, for one network, and
+ * for one email from everywhere. Someone typing wrong passwords for your email only stops their
+ * own network, so they can't lock you out; the last limit still stops guessing from many places.
+ */
 export const EMAIL_LIMIT = 5
+export const EMAIL_ANYWHERE_LIMIT = 25
 export const IP_LIMIT = 20
 /** Failures count within this window, and a lock lasts this long. */
 export const WINDOW_MS = 15 * 60 * 1000
@@ -13,16 +18,20 @@ export interface SignInKeys {
   ip: string | null
 }
 
-function keysOf(k: SignInKeys) {
-  return [
-    k.email ? `email:${k.email.trim().toLowerCase()}` : null,
-    k.ip ? `ip:${k.ip}` : null,
-  ].filter((x): x is string => x !== null)
+/** Every counter this try belongs to, with its limit. */
+function keysOf(k: SignInKeys): Array<{ key: string; limit: number }> {
+  const email = k.email ? `email:${k.email.trim().toLowerCase()}` : null
+  const keys: Array<{ key: string; limit: number }> = []
+  // No network address (local development): the email alone, at the strict limit.
+  if (email) keys.push({ key: email, limit: k.ip ? EMAIL_ANYWHERE_LIMIT : EMAIL_LIMIT })
+  if (email && k.ip) keys.push({ key: `${email}|ip:${k.ip}`, limit: EMAIL_LIMIT })
+  if (k.ip) keys.push({ key: `ip:${k.ip}`, limit: IP_LIMIT })
+  return keys
 }
 
 /** Minutes left on a lock for this email or address, or 0 when they may try. */
 export async function minutesLocked(db: Db, k: SignInKeys, now = Date.now()): Promise<number> {
-  const keys = keysOf(k)
+  const keys = keysOf(k).map((x) => x.key)
   if (!keys.length) return 0
   const rows = await db.select().from(signInAttempts).where(inArray(signInAttempts.key, keys))
   const until = Math.max(0, ...rows.map((r) => r.lockedUntil?.getTime() ?? 0))
@@ -31,8 +40,7 @@ export async function minutesLocked(db: Db, k: SignInKeys, now = Date.now()): Pr
 
 /** Counts a wrong password against the email and the address; locks either one at its limit. */
 export async function recordFailure(db: Db, k: SignInKeys, now = Date.now()) {
-  for (const key of keysOf(k)) {
-    const limit = key.startsWith('email:') ? EMAIL_LIMIT : IP_LIMIT
+  for (const { key, limit } of keysOf(k)) {
     const [row] = await db.select().from(signInAttempts).where(eq(signInAttempts.key, key))
     const fresh = !row || now - row.firstAt.getTime() > WINDOW_MS
     const failures = fresh ? 1 : row.failures + 1
@@ -54,12 +62,12 @@ export async function recordFailure(db: Db, k: SignInKeys, now = Date.now()) {
   }
 }
 
-/** A right password clears the count for that email (not the address: others share it). */
+/** A right password clears the counts for that email (not the address: others share it). */
 export async function clearFailures(db: Db, k: SignInKeys) {
-  if (k.email)
-    await db
-      .delete(signInAttempts)
-      .where(eq(signInAttempts.key, `email:${k.email.trim().toLowerCase()}`))
+  const keys = keysOf(k)
+    .map((x) => x.key)
+    .filter((key) => key.startsWith('email:'))
+  if (keys.length) await db.delete(signInAttempts).where(inArray(signInAttempts.key, keys))
 }
 
 /**

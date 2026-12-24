@@ -41,6 +41,8 @@ export function createSaveQueue<T>(send: (key: string, value: T) => Promise<unkn
     async idle(): Promise<void> {
       while (running.size) await Promise.all([...running.values()])
     },
+    /** Whether this key has a save on its way. */
+    has: (key: string) => running.has(key),
     /** Keys with a save on its way. */
     get busy(): number {
       return running.size

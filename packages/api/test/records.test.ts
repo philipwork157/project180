@@ -119,15 +119,33 @@ describe('invitations', () => {
     const { admin } = await setupHousehold()
     await createAdmin(OTHER, 'business_admin', 'Other Gym')
     const other = await signIn(OTHER.email, OTHER.password)
-    // Another business's client: answered like a sent invitation, but nothing is made or sent,
-    // so nobody learns that they train with someone else.
+    // Another business's client: listed exactly like an invitation to someone new, but nothing
+    // is sent, so nobody learns that they train with someone else.
     const taken = await invite(other, { name: 'Wife', email: MEMBER.email })
     expect(taken.status).toBe(201)
-    expect(taken.data.invitations).toEqual([])
-    const made = await env.DB.prepare('SELECT count(*) AS n FROM invitations WHERE email = ?')
-      .bind(MEMBER.email)
-      .first<{ n: number }>()
-    expect(made?.n).toBe(0)
+    expect(taken.data.link).toBe(null)
+    const fresh = await invite(other, { name: 'Wife', email: 'nobody-yet@example.com' })
+    const shape = ({ id: _id, email: _e, ...rest }: Json) => ({
+      ...rest,
+      ...Object.fromEntries(
+        Object.entries(rest)
+          .filter(([, v]) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v))
+          .map(([k]) => [k, 'a date']),
+      ),
+    })
+    const rowOf = (list: Json[], email: string) => list.find((i) => i.email === email) as Json
+    const theirs = rowOf(fresh.data.invitations, MEMBER.email)
+    expect(shape(theirs)).toEqual(shape(rowOf(fresh.data.invitations, 'nobody-yet@example.com')))
+    // Sending it again and cancelling it work like any other, too.
+    const again = await call<Json>(`/admin/invitations/${theirs.id}/resend`, {
+      method: 'POST',
+      cookie: other,
+    })
+    expect(again.status).toBe(200)
+    expect(again.data.link).toBe(null)
+    expect(rowOf(again.data.invitations, MEMBER.email).status).toBe(theirs.status)
+    for (const i of again.data.invitations)
+      await call(`/admin/invitations/${i.id}`, { method: 'DELETE', cookie: other })
     // Your own client.
     expect((await invite(admin, { name: 'Wife', email: MEMBER.email })).status).toBe(409)
 

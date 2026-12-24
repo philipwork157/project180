@@ -3,6 +3,7 @@ import {
   type Board,
   buildBoard,
   failedSets,
+  nextSet,
   reviveBoard,
   type SetState,
   setPayload,
@@ -229,5 +230,27 @@ describe('retrying on poor signal', () => {
     // Nothing else changes, and the saved board itself is left alone.
     expect(revived[1]?.[0]).toEqual(board[1]?.[0])
     expect(board[2]?.[1]?.sync).toBe('saving')
+  })
+})
+
+describe('nextSet', () => {
+  it('copies distance too, and leaves heart rate and watts empty', () => {
+    const last = {
+      clientUuid: 'x',
+      setNumber: 3,
+      weight: '60',
+      reps: '',
+      seconds: '90',
+      distance: '0.05',
+      metres: '50',
+      hr: '150',
+      done: true,
+      sync: 'idle' as const,
+    }
+    const next = nextSet([last])
+    expect(next).toMatchObject({ weight: '60', seconds: '90', distance: '0.05', metres: '50' })
+    expect(next).toMatchObject({ setNumber: 2, done: false })
+    expect(next.hr).toBeUndefined()
+    expect(next.clientUuid).not.toBe('x')
   })
 })

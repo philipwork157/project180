@@ -7,6 +7,7 @@ import {
   claudeCalls,
   errorEvents,
   exercises,
+  invitations,
   programs,
   recipes,
   signInEvents,
@@ -42,6 +43,7 @@ import {
   count,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -49,6 +51,7 @@ import {
   like,
   lt,
   ne,
+  or,
   sql,
 } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -489,6 +492,19 @@ export const platformRoutes = new Hono<AppEnv>()
         .from(users)
         .where(and(eq(users.businessId, businessId), eq(users.role, 'member')))
         .limit(1)
+      const [invited] = await db
+        .select({ id: invitations.id })
+        .from(invitations)
+        .where(
+          and(
+            eq(invitations.businessId, businessId),
+            eq(invitations.status, 'pending'),
+            gt(invitations.expiresAt, new Date()),
+          ),
+        )
+        .limit(1)
+      if (invited)
+        conflict('That business has invitations waiting. Cancel them first: it can’t have clients.')
       if (client)
         conflict(
           'That business has clients. Pick a business that only holds the library, with no clients.',
@@ -504,7 +520,13 @@ export const platformRoutes = new Hono<AppEnv>()
         .innerJoin(exercises, eq(exercises.id, workoutExercises.exerciseId))
         .innerJoin(workouts, eq(workouts.id, workoutExercises.workoutId))
         .innerJoin(users, eq(users.id, workouts.createdBy))
-        .where(and(eq(exercises.businessId, current), ne(users.businessId, current)))
+        .where(
+          and(
+            eq(exercises.businessId, current),
+            // People on their own (no business) count too.
+            or(isNull(users.businessId), ne(users.businessId, current)),
+          ),
+        )
         .limit(1)
       if (used)
         conflict(

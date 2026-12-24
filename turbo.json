@@ -22,15 +22,15 @@
     },
     "e2e": {
       "cache": false,
-      "passThroughEnv": ["CI", "PLAYWRIGHT_*"]
+      "passThroughEnv": ["CI", "PLAYWRIGHT_*", "VITE_TURNSTILE_SITE_KEY"]
     },
     "e2e:visual": {
       "cache": false,
-      "passThroughEnv": ["CI", "PLAYWRIGHT_*"]
+      "passThroughEnv": ["CI", "PLAYWRIGHT_*", "VITE_TURNSTILE_SITE_KEY"]
     },
     "e2e:visual:update": {
       "cache": false,
-      "passThroughEnv": ["CI", "PLAYWRIGHT_*"]
+      "passThroughEnv": ["CI", "PLAYWRIGHT_*", "VITE_TURNSTILE_SITE_KEY"]
     },
     "deploy": {
       "dependsOn": ["build"],

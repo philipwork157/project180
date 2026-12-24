@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
+import type { PersonActivity } from '@project180/shared'
+import { showFixedExercises, showFixedList } from '../library'
 import { expectLooksRight, freezeClock, VISUAL_FILE } from '../support'
 
 // Every dashboard page, on a phone and a laptop, light and dark, as the e2e coach with one
@@ -11,7 +13,8 @@ const visual = () =>
 
 async function open(page: Page, path: string) {
   await page.goto(path)
-  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+  // The first page after the dev server starts is slow to build.
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 20_000 })
 }
 
 const PAGES = [
@@ -27,10 +30,37 @@ const PAGES = [
 
 for (const p of PAGES) {
   test(`${p.name} @visual`, async ({ page }) => {
+    // Never the library this computer happens to have.
+    if (p.name === 'exercises') await showFixedExercises(page, 60)
+    if (p.name === 'workouts' || p.name === 'programs') await showFixedList(page, p.name)
+    // Time in the app grows as the tests run: show none.
+    if (p.name === 'settings')
+      await page.route(/\/activity$/, async (route) => {
+        const response = await route.fetch()
+        const { activity } = (await response.json()) as { activity: PersonActivity }
+        const days = activity.days.map((d) => ({ ...d, seconds: 0 }))
+        await route.fulfill({ response, json: { activity: { ...activity, days } } })
+      })
     await open(page, p.path)
     await expectLooksRight(page, p.name)
   })
 }
+
+test('client page as an owner who only looks @visual', async ({ page }) => {
+  const { clientId } = visual()
+  // The same client, as if another coach looked after them.
+  await page.route(/\/api\/admin\/users$/, async (route) => {
+    const res = await route.fetch()
+    const body = (await res.json()) as { users: Array<Record<string, unknown>> }
+    const users = body.users.map((u) =>
+      u.id === clientId ? { ...u, coachId: 1, coachName: 'Carl Botha' } : u,
+    )
+    await route.fulfill({ response: res, json: { users } })
+  })
+  await open(page, `/clients/${clientId}`)
+  await expect(page.getByText(/You can look at everything here/)).toBeVisible()
+  await expectLooksRight(page, 'client-look-only')
+})
 
 for (const tab of ['overview', 'checkins', 'program', 'progress', 'food', 'chat', 'account']) {
   test(`client page: ${tab} @visual`, async ({ page }) => {

@@ -44,6 +44,10 @@ for (const size of [
         .last()
       await expect(first.getByRole('button', { name: 'Undo set 4' })).toBeVisible()
 
+      // The score is kept on the phone: closing and opening the app doesn't lose it.
+      await page.reload()
+      await expect(page.getByText('AMRAP 1:00: 4 rounds')).toBeVisible()
+
       // For time: two rounds finishes it with the time.
       await timers.last().click()
       const forTime = page.getByRole('dialog', { name: /For time timer$/ })

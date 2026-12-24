@@ -10,7 +10,7 @@
     "typecheck": "tsr generate && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.worker.json",
     "e2e": "playwright test --project=desktop --project=phone",
     "e2e:visual": "playwright test --project='visual-*'",
-    "e2e:visual:update": "playwright test --project='visual-*' --update-snapshots",
+    "e2e:visual:update": "playwright test --project='visual-*' --update-snapshots=all",
     "e2e:report": "playwright show-report",
     "deploy": "wrangler deploy",
     "build:dev": "vite build --mode dev",

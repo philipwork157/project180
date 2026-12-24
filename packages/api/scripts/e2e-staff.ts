@@ -51,7 +51,7 @@ export async function ensureE2eCoach() {
       role: 'platform_admin',
       passwordHash: await hashPassword(E2E_PLATFORM.password),
     }),
-    `DELETE FROM sign_in_attempts WHERE key IN ('ip:127.0.0.1', 'ip:::1') OR key LIKE 'email:%@${E2E_DOMAIN}';`,
+    `DELETE FROM sign_in_attempts WHERE key IN ('ip:127.0.0.1', 'ip:::1') OR key LIKE 'email:%@${E2E_DOMAIN}' OR key LIKE 'email:%@${E2E_DOMAIN}|ip:%';`,
     // The sign-up and email limits too (local database only): the account tests sign up and ask
     // for links every run, and 5 sign-ups an hour from this computer would stop them.
     `DELETE FROM sign_in_attempts WHERE key LIKE 'signup-ip:%' OR key LIKE 'email-ip:%' OR key LIKE 'email-to:%@${E2E_DOMAIN}';`,
@@ -144,21 +144,18 @@ export interface E2eProgram {
 }
 
 /**
- * The tests' library: one workout ("E2E Full Body", two exercises: the library's own if it has
- * weight-and-reps ones, else two E2E ones) and a 4-week program ("E2E Strength Base") whose
+ * The tests' library: one workout ("E2E Full Body", two exercises of its
+ * own, never the library's, which differs per computer) and a 4-week program ("E2E Strength Base") whose
  * first week is that workout every day, with a weigh-in on day 1. Fixed names, so screenshots
  * look the same every run (the sweep removes the last run's first).
  */
 export async function makeE2eProgram(baseUrl: string): Promise<E2eProgram> {
   const api = await coachFetch(baseUrl)
-  const { exercises: library } = await api.get<{ exercises: Item[] }>('/exercises')
-  const picked = library
-    .filter((e) => e.trackingType === 'weight_reps' && !e.name.startsWith(E2E_PREFIX))
-    .slice(0, 2)
+  const picked: Item[] = []
   for (const [name, muscleGroup] of [
     [`${E2E_PREFIX} Goblet Squat`, 'legs'],
     [`${E2E_PREFIX} Dumbbell Row`, 'back'],
-  ].slice(0, 2 - picked.length)) {
+  ]) {
     const { exercise } = await api.post<{ exercise: Item }>('/exercises', {
       name,
       muscleGroup,

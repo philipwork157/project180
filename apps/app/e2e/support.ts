@@ -80,6 +80,7 @@ export async function expectLooksRight(
   // Settle loading data, but don't wait forever on a screen that keeps a request open.
   await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {})
   await page.evaluate('document.fonts.ready')
+  await page.evaluate(SAME_DATES)
   const shot = {
     animations: 'disabled' as const,
     caret: 'hide' as const,
@@ -102,6 +103,24 @@ export async function expectLooksRight(
     if (grow) await page.setViewportSize(size)
   }
 }
+
+/**
+ * Runs in the page: writes every date as the same one (Monday 22 December), so the masks over
+ * them are equally wide whatever day the screenshots run.
+ */
+const SAME_DATES = `(() => {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.parentElement?.closest('[data-date]') && /^\\d{1,2}$/.test(node.data.trim())
+      ? '22'
+      : node.data
+          .replace(/\\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\\b/g, 'Monday')
+          .replace(/\\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\b/g, 'Mon')
+          .replace(/\\b\\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December)\\b/g, '22 December')
+          .replace(/\\b\\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\\b/g, '22 Dec')
+    if (text !== node.data) node.data = text
+  }
+})()`
 
 /** Things that change with the date: day numbers (marked data-date), day and month names. */
 function volatile(page: Page | Locator): Locator[] {

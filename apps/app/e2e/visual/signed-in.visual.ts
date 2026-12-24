@@ -30,13 +30,19 @@ const panel = (sheet: Locator) => sheet.locator(':scope > div').last()
 
 async function open(page: Page, path: string) {
   await page.goto(path)
-  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+  // The first page after the dev server starts is slow to build.
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 20_000 })
 }
 
 for (const tab of TABS) {
   test(`${tab.name} @visual`, async ({ page }) => {
     await open(page, tab.path)
-    await expectLooksRight(page, tab.name)
+    // Fuel's strip is Monday to Sunday: which day is highlighted depends on today.
+    const mask =
+      tab.name === 'fuel'
+        ? [page.locator('ol, ul').filter({ has: page.locator('[data-date]') })]
+        : []
+    await expectLooksRight(page, tab.name, { mask })
   })
 }
 

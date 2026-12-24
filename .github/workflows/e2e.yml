@@ -1,0 +1,43 @@
+# The end-to-end tests of both apps (phone and laptop sizes) on every pull request, against a
+# fresh local database. The screenshot comparison isn't here: its pictures are made on a Mac and
+# fonts look slightly different on Linux, so run `bun run e2e:visual` on a Mac.
+name: End-to-end
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # No bot check on test runs (the sign-up tests skip themselves when it is on).
+      VITE_TURNSTILE_SITE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Local settings (a throwaway secret, no outside services)
+        run: |
+          sed "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -base64 32)|" \
+            apps/app/.dev.vars.example > apps/app/.dev.vars
+      - name: Fresh local database (the tests make everything they need)
+        run: bun run db:migrate
+      - run: bunx playwright install --with-deps chromium
+        working-directory: apps/app
+      - run: bun run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            apps/*/playwright-report
+            apps/*/test-results
+          retention-days: 7
